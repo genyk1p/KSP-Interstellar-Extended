@@ -127,7 +127,9 @@ commit `3b495342` (upstream master on 2026-10-31).
   without power). Not modelled, with no effect on the plant: KSPIE megajoule sources other than reactors and
   receivers (FNBatteryGenerator) — megajoule-only consumers get less than loaded; the regolith processor fed directly
   by collectors without a regolith tank (it finds the collectors on the loaded vessel only). The drill's and regolith collector's
-  catch-up multiplied the time by 55 — now the real time (KNOWN_ISSUES L12). The Haber process reads its stock in
+  catch-up multiplied the time by 55 — now the real time (KNOWN_ISSUES L12). Both switched themselves off on every
+  vessel load (the vessel is not "landed" for its first physics frames; the drill's power countdown only started on
+  Activate) — for 150 frames after load a failed check now only skips the frame (KNOWN_ISSUES L20). The Haber process reads its stock in
   HasActivityRequirements, which the background calls before every UpdateFrame. The Kerbalism broker is now called
   "KSPIE" (was "KSPIE reactors").
 - Beamed power in the background (step A3; `Background/BackgroundBeams.cs`, `Background/Core/BeamReception.cs`,

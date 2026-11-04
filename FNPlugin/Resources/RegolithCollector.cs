@@ -115,10 +115,29 @@ namespace FNPlugin.Resources
         };
         protected CelestialBody localStar;
 
+        // fork: right after a load the vessel is not "landed" for a few physics frames (no ground contact yet); upstream
+        // switched the collector off on that first frame, so every visit to a mining base stopped it, in the background too
+        // (todo/kspie-rails-warp.md, 2026-11-04). For these frames a failed check only skips the frame.
+        private const int LoadGraceFrames = 150;
+        private int _loadGraceFrames;
+        private bool _loadGraceLogged;
+
+        private bool WaitingAfterLoad(string reason)
+        {
+            if (_loadGraceFrames <= 0) return false;
+            if (!_loadGraceLogged)
+            {
+                _loadGraceLogged = true;
+                Debug.Log("[KSPI]: RegolithCollector on " + vessel.vesselName + ": " + reason + " right after load, not switching off yet");
+            }
+            return true;
+        }
+
         public override void OnStart(PartModule.StartState state)
         {
             if (state == StartState.Editor) return; // collecting won't work in editor
 
+            _loadGraceFrames = LoadGraceFrames;
             Debug.Log("[KSPI]: RegolithCollector on " + part.name + " was Force Activated");
             part.force_activate();
 
@@ -233,9 +252,13 @@ namespace FNPlugin.Resources
                 return;
             }
 
+            if (_loadGraceFrames > 0)
+                _loadGraceFrames--;
+
             // won't collect in atmosphere, while splashed and while flying
             if (IsCollectLegal() == false)
             {
+                if (WaitingAfterLoad("not landed")) return;
                 DisableCollector();
                 return;
             }
@@ -260,6 +283,7 @@ namespace FNPlugin.Resources
 
             bTouchDown = TryRaycastToHitTerrain();
             if (bTouchDown) return;
+            if (WaitingAfterLoad("no ground in reach")) return;
 
             ScreenMessages.PostScreenMessage(Localizer.Format("#LOC_KSPIE_RegolithCollector_PostMsg2"), 3, ScreenMessageStyle.LOWER_CENTER);//"Regolith drill not in contact with ground. Disabling drill."
             DisableCollector();

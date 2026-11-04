@@ -229,6 +229,9 @@ namespace FNPlugin.Resources
                 Debug.Log("[KSPI]: UniversalCrustExtractor on " + part.name + " was Force Activated");
                 part.force_activate();
 
+                _loadGraceFrames = LoadGraceFrames;
+                powerCountdown = powerCountdownMax;
+
                 // create the id for the GUI window
                 _window_ID = new System.Random(part.GetInstanceID()).Next(int.MinValue, int.MaxValue);
 
@@ -240,6 +243,25 @@ namespace FNPlugin.Resources
                 }
             }
 
+        }
+
+        // fork: right after a load the vessel is not "landed" for a few physics frames and the deploy animation is
+        // restored; upstream switched the drill off on that first frame (and on the first frame without power: the power
+        // countdown only started on Activate), so every visit to a mining base stopped it, in the background too
+        // (todo/kspie-rails-warp.md, 2026-11-04). For these frames a failed check only skips the frame.
+        private const int LoadGraceFrames = 150;
+        private int _loadGraceFrames;
+        private bool _loadGraceLogged;
+
+        private bool WaitingAfterLoad(string reason)
+        {
+            if (_loadGraceFrames <= 0) return false;
+            if (!_loadGraceLogged)
+            {
+                _loadGraceLogged = true;
+                Debug.Log("[KSPI]: UniversalCrustExtractor on " + vessel.vesselName + ": " + reason.Trim() + " right after load, not switching off yet");
+            }
+            return true;
         }
 
         // background (Background/BackgroundConsumers, todo/kspie-rails-warp.md A2): values kept from load until the
@@ -365,6 +387,8 @@ namespace FNPlugin.Resources
         public override void OnFixedUpdateResourceSuppliable(double fixedDeltaTime)
         {
             _backgroundReady = true;
+            if (_loadGraceFrames > 0)
+                _loadGraceFrames--;
             if (bIsEnabled)
             {
                 ToggleEmmitters(true);
@@ -721,6 +745,8 @@ namespace FNPlugin.Resources
 
                 if (!string.IsNullOrEmpty(reasonNotCollecting)) // collecting not possible due to some reasons.
                 {
+                    if (WaitingAfterLoad(reasonNotCollecting)) return;
+
                     ScreenMessages.PostScreenMessage(reasonNotCollecting, 3.0f, ScreenMessageStyle.LOWER_CENTER);
 
                     DisableCollector();
