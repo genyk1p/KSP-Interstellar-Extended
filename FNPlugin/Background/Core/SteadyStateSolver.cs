@@ -23,6 +23,9 @@ namespace FNPlugin.Background.Core
     /// Waste heat produced also grows with f (η falls), so radiated − produced can have two roots: the lower one is
     /// where the loaded plant settles (it heats up from cold); above the upper one it runs away to the overheat
     /// threshold. The search therefore scans f upward and takes the first crossing.
+    /// Reactors throttle at their overheat threshold; a thermal beamed power receiver's pseudo-reactor never does
+    /// (ReactorSpec.ThrottlesOnOverheat): a plant made only of those runs on with the bar capped (SolveCappedBar). A
+    /// plant mixing both is solved as reactors (the receivers' power past the threshold is not counted: less, never more).
     /// Transients (warm-up, overheat shutdown timing) are not modelled: they last seconds to minutes, the model
     /// runs for hours to days of warp.
     /// </summary>
@@ -221,6 +224,9 @@ namespace FNPlugin.Background.Core
             Evaluate(work, 0, 0, state);
             requested = Math.Min(requested, work.TotalCapacity);
 
+            if (!AnyThrottlesOnOverheat(spec))
+                return SolveCappedBar(work, requested, state);
+
             // the reactors' minimum power alone cannot be cooled: the model stops them (see SteadyState.Overheated)
             if (Find(work, 0, maxFill, state) != Outcome.Balanced)
             {
@@ -319,6 +325,103 @@ namespace FNPlugin.Background.Core
             state.WasteHeatMW = 0;
             Array.Clear(state.ReactorPowerRatio, 0, state.ReactorPowerRatio.Length);
             Array.Clear(state.GeneratorElectricMW, 0, state.GeneratorElectricMW.Length);
+        }
+
+        private static bool AnyThrottlesOnOverheat(VesselSpec spec)
+        {
+            foreach (var reactor in spec.Reactors)
+                if (reactor.ThrottlesOnOverheat)
+                    return true;
+            return false;
+        }
+
+        /// <summary>
+        /// Operating point of a plant whose sources never throttle on heat (only thermal beamed power receivers): the
+        /// generators deliver the request up to their capacity at the bar's temperature, and the bar settles at the
+        /// lowest fill where the radiators shed that heat — or stays full: KSPIE caps the WasteHeat bar, the heat above
+        /// what the radiators shed is lost and the generators run at the full bar's cold bath. Checked on the loaded
+        /// test_thermal_rx (2026-11-04): its only radiator cannot radiate in thermal mode, the bar is full and the
+        /// generator runs at MaxEfficiency × (1 − 0.75 × 4500 / 4500) = 0.2475 of the heat it draws.
+        /// A full bar is kept only when no enabled radiator reaches its maximum temperature there (else it would blow
+        /// up: Overheated, the plant stopped). HeatLimited: the generators deliver less than asked with a full bar, or
+        /// because the radiators' temperature took their efficiency to 0.
+        /// </summary>
+        private static SteadyState SolveCappedBar(Work work, double requested, SteadyState state)
+        {
+            if (CappedBarExcess(work, requested, 0, state) <= 0)
+            {
+                state.WasteHeatFill = 0;
+            }
+            else
+            {
+                var previous = 0.0;
+                var balanced = false;
+                for (var i = 1; i <= Grid && !balanced; i++)
+                {
+                    var fill = (double)i / Grid;
+                    if (CappedBarExcess(work, requested, fill, state) > 0)
+                    {
+                        previous = fill; // heat still building up
+                        continue;
+                    }
+
+                    // first crossing lies in (previous, fill]
+                    double low = previous, high = fill;
+                    for (var j = 0; j < Iterations; j++)
+                    {
+                        var mid = (low + high) / 2;
+                        if (CappedBarExcess(work, requested, mid, state) > 0) low = mid; else high = mid;
+                    }
+                    CappedBarExcess(work, requested, high, state);
+                    state.WasteHeatFill = high;
+                    // the radiators got so hot that the generators' efficiency fell to 0 before the heat balanced
+                    state.HeatLimited = state.ElectricMW < requested * (1 - 1e-9) && work.TotalCapacity <= 0;
+                    balanced = true;
+                }
+                if (!balanced)
+                {
+                    if (RadiatorBurstsAtFullBar(work))
+                    {
+                        // the game blows that radiator up, and the generators stop for good once no radiator is left:
+                        // the model stops the plant, as it does reactors whose minimum power cannot be cooled
+                        Shutdown(state);
+                        state.Overheated = true;
+                        state.HeatLimited = requested > 0;
+                        state.WasteHeatFill = 1;
+                        state.CapacityMW = 0;
+                        return state;
+                    }
+                    CappedBarExcess(work, requested, 1, state);
+                    state.WasteHeatFill = 1;
+                    state.HeatLimited = state.ElectricMW < requested * (1 - 1e-9);
+                }
+            }
+            state.CapacityMW = NonNegative(work.TotalCapacity);
+            return state;
+        }
+
+        /// <summary>
+        /// An enabled radiator reaches its maximum temperature with a full bar: FNRadiator.FixedUpdate blows it up after 25
+        /// frames there (radiatorIsEnabled, fill ≥ 1, temperature ≥ maxRadiatorTemperature). One held below its maximum
+        /// by the environment (an atmosphere, a non-graphene radiator's vacuum cap) or that cannot radiate is safe.
+        /// </summary>
+        private static bool RadiatorBurstsAtFullBar(Work work)
+        {
+            for (var k = 0; k < work.RadiatorCount; k++)
+                if (work.RadiatorFactor[k] > 0 && work.MaxTemperature[k] > 0 && RadiatorTemperature(work, k, 1) >= work.MaxTemperature[k])
+                    return true;
+            return false;
+        }
+
+        /// <summary>
+        /// Heat produced minus heat shed at <paramref name="fill"/> when the generators deliver
+        /// <paramref name="requested"/> up to their capacity at that fill (the state is left at that point).
+        /// </summary>
+        private static double CappedBarExcess(Work work, double requested, double fill, SteadyState state)
+        {
+            Evaluate(work, 0, fill, state); // the generators' capacity at this fill
+            Evaluate(work, Math.Min(requested, work.TotalCapacity), fill, state);
+            return state.WasteHeatMW - Radiated(work, fill);
         }
 
         private static double MaximumFill(VesselSpec spec)

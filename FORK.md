@@ -150,6 +150,12 @@ commit `3b495342` (upstream master on 2026-10-31).
   generators attach to. A receiver in solar thermal, slave or master mode is not modelled (the vessel's power counts as
   not known completely); one switched off or in radiator mode gives nothing. A vessel with a transmitter saved before
   this version keeps its reactors on the catch-up until it is loaded once.
+  A thermal receiver's own radiator that cannot radiate outside radiator mode still counts as the vessel's radiator
+  (KSPIE's generators run only with one, and its temperature is in their cold bath); it sheds nothing. A thermal
+  receiver never throttles on heat (KSPIE cuts only non-thermal receivers at a 95 % bar): a plant whose only
+  sources are thermal receivers runs on with the bar capped full, the heat above what the radiators shed is lost and
+  the generators work at the full bar's cold bath (KNOWN_ISSUES L22; a plant mixing them with reactors is solved as
+  reactors — less power, never more).
   The receiver's background save does not ask the vessel's position (a packed vessel is taken at zero dynamic
   pressure): a new vessel is saved right after assembly, before physics, and that question made the game compute its
   mass and centre of mass early — NaN orbit and a crash on every launch of a thermal receiver (KNOWN_ISSUES L21).

@@ -289,7 +289,7 @@ namespace FNPlugin.Background
 
             // --- conditions worth a line in KSP.log, once per change
             var condition = reactorCount == 0 ? ""
-                : state.Overheated ? "overheated: the radiators cannot cool even the minimum power; the model stops the reactors (in the game they would run hot and the radiators explode)"
+                : state.Overheated ? "overheated: the radiators cannot cool even the minimum power (thermal receivers: what is asked); the model stops the plant (in the game it runs hot and radiators that can radiate explode)"
                 : limitingFuel != null && scale < 1 ? "out of " + limitingFuel
                 : state.HeatLimited ? "radiators limit the power" : "";
             if (condition != run.LastCondition)

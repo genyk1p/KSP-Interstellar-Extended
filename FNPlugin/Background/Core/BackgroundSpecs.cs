@@ -42,6 +42,12 @@ namespace FNPlugin.Background.Core
         public bool ChargedProducesWasteHeat;
         /// <summary>Fill fraction of the vessel waste heat bar at which the reactor starts to throttle (overheatThreshHold).</summary>
         public double OverheatFill = 0.95;
+        /// <summary>
+        /// The source throttles itself at OverheatFill (reactors). False for a thermal beamed power receiver's
+        /// pseudo-reactor: BeamedPowerReceiver cuts only non-thermal receivers for heat (at a 95 % bar), a thermal one
+        /// runs on with a full bar. A plant made only of such sources is solved with the bar capped (SteadyStateSolver).
+        /// </summary>
+        public bool ThrottlesOnOverheat = true;
         /// <summary>Fuels and fission products per MJ of total power (ρ × (thermal + charged)).</summary>
         public readonly List<ResourcePerMJ> Fuels = new List<ResourcePerMJ>();
         public readonly List<ResourcePerMJ> Products = new List<ResourcePerMJ>();
@@ -104,7 +110,9 @@ namespace FNPlugin.Background.Core
         public double Mass = 1;
         /// <summary>
         /// A retracted or disabled radiator (FNRadiator: radiatorIsEnabled false) sheds nothing: FNRadiator computes half,
-        /// but ConsumeWasteHeatPerSecond returns 0 for it. It still counts in the vessel's average radiator temperature.
+        /// but ConsumeWasteHeatPerSecond returns 0 for it. So does one that cannot radiate (canRadiateHeat false: a thermal
+        /// receiver's own radiator outside radiator mode). Either still counts in the vessel's average radiator
+        /// temperature and as a radiator the vessel has (FNRadiator.HasRadiatorsForVessel: generators run only with one).
         /// </summary>
         public bool Enabled = true;
     }
@@ -133,17 +141,23 @@ namespace FNPlugin.Background.Core
         public double CapacityMW;
         /// <summary>Fill fraction of the waste heat bar at equilibrium.</summary>
         public double WasteHeatFill;
-        /// <summary>Waste heat produced (= radiated at equilibrium), MW.</summary>
+        /// <summary>
+        /// Waste heat produced, MW: = radiated at equilibrium; with a capped full bar (a plant of thermal receivers
+        /// only, SteadyStateSolver.SolveCappedBar) more than radiated — the rest is lost, as KSPIE caps the bar.
+        /// </summary>
         public double WasteHeatMW;
         /// <summary>
-        /// Less than requested is delivered because the radiators cannot shed more heat: the plant runs at the
-        /// overheat threshold (in the game the reactor's overheat modifier throttles it there, down to 75 %).
+        /// Less than requested is delivered because of the radiators. Reactors: they cannot shed more heat, the plant
+        /// runs at the overheat threshold (in the game the reactor's overheat modifier throttles it there, down to
+        /// 75 %). Thermal receivers only (capped bar): the bar is full and the generators' capacity at its temperature
+        /// is below the request, or the radiators are so hot that the generators' efficiency fell to 0.
         /// </summary>
         public bool HeatLimited;
         /// <summary>
-        /// Even the reactors' minimum power cannot be cooled. In the game the reactor keeps running hot (overheat
-        /// modifier ≥ 0.75 at a full waste heat bar) until the radiators explode; the model stops the reactors
-        /// instead (conservative): nothing runs, nothing is burnt, nothing is delivered.
+        /// Reactors: even their minimum power cannot be cooled. In the game the reactor keeps running hot (overheat
+        /// modifier ≥ 0.75 at a full waste heat bar) until the radiators explode. Thermal receivers only: the bar ends
+        /// full and an enabled radiator reaches its maximum temperature there, which blows it up in the game. The model
+        /// stops the plant instead (conservative): nothing runs, nothing is burnt, nothing is delivered.
         /// </summary>
         public bool Overheated;
         /// <summary>Power ratio of every reactor, 0..1 (same order as VesselSpec.Reactors).</summary>

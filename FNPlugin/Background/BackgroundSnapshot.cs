@@ -212,6 +212,26 @@ namespace FNPlugin.Background
 
         private static bool GetBool(ConfigNode node, string key) => bool.TryParse(node.GetValue(key), out var value) && value;
 
+        /// <summary>A radiator's saved values into the vessel spec; <paramref name="enabled"/> false: it sheds nothing.</summary>
+        private static void AddRadiator(VesselReading reading, ConfigNode node, string where, bool enabled)
+        {
+            if (!TryGet(node, StefanArea, out var area) || !TryGet(node, MaxTemperature, out var maxTemperature) || !TryGet(node, EnvironmentMax, out var environmentMax))
+            {
+                // a radiator missing from the model makes the plant hotter, never gives free power
+                reading.Problems.Add(where + ": missing or unreadable radiator values");
+                return;
+            }
+            reading.Spec.Radiators.Add(new RadiatorSpec
+            {
+                StefanArea = area,
+                MaxTemperatureK = maxTemperature,
+                EnvironmentMaxK = environmentMax,
+                ExternalK = Get(node, ExternalK, 0),
+                Mass = Get(node, Mass, 1),
+                Enabled = enabled
+            });
+        }
+
         private static List<ResourcePerMJ> ParseFlowList(string text, string where, List<string> problems)
         {
             var list = new List<ResourcePerMJ>();
@@ -290,6 +310,13 @@ namespace FNPlugin.Background
                         }
                         else if (node.HasValue(ReactorMarker) || node.HasValue(BackgroundBeams.ReceiverMarker))
                             offSources.Add(part.flightID);
+                        else if (node.HasValue(RadiatorMarker))
+                            // cannot radiate (canRadiateHeat false: a beamed power receiver's own radiator, unless the
+                            // receiver is on in radiator mode): KSPIE still counts it — the vessel has a radiator, so its
+                            // generators run, and its temperature is in their cold bath — but it sheds nothing
+                            // (2026-11-04, test_thermal_rx: left out, the model ran the receiver's generator at zero
+                            // while the game ran it)
+                            AddRadiator(reading, node, where, false);
                         continue;
                     }
 
@@ -333,7 +360,7 @@ namespace FNPlugin.Background
                         {
                             Part = part,
                             Node = null,
-                            Spec = new ReactorSpec { ThermalMW = 0, ChargedMW = 0, HotBathK = receiver.HotBath, MinimumThrottle = receiver.Minimum },
+                            Spec = new ReactorSpec { ThermalMW = 0, ChargedMW = 0, HotBathK = receiver.HotBath, MinimumThrottle = receiver.Minimum, ThrottlesOnOverheat = false },
                             LocalFuels = new List<string>(),
                             LocalProducts = new List<string>(),
                             Receiver = receiver
@@ -388,23 +415,7 @@ namespace FNPlugin.Background
                     else if (node.HasValue(GeneratorMarker))
                         generators.Add(new KeyValuePair<ConfigNode, ProtoPartSnapshot>(node, part));
                     else if (node.HasValue(RadiatorMarker))
-                    {
-                        if (!TryGet(node, StefanArea, out var area) || !TryGet(node, MaxTemperature, out var maxTemperature) || !TryGet(node, EnvironmentMax, out var environmentMax))
-                        {
-                            // a radiator missing from the model makes the plant hotter, never gives free power
-                            reading.Problems.Add(where + ": missing or unreadable radiator values");
-                            continue;
-                        }
-                        reading.Spec.Radiators.Add(new RadiatorSpec
-                        {
-                            StefanArea = area,
-                            MaxTemperatureK = maxTemperature,
-                            EnvironmentMaxK = environmentMax,
-                            ExternalK = Get(node, ExternalK, 0),
-                            Mass = Get(node, Mass, 1),
-                            Enabled = GetBool(node, Enabled)
-                        });
-                    }
+                        AddRadiator(reading, node, where, GetBool(node, Enabled));
                 }
             }
 
@@ -493,6 +504,18 @@ namespace FNPlugin.Background
                     if (module.moduleName == "ModuleGenerator" && module.moduleValues != null && !reading.StockGenerators.Contains(module.moduleValues))
                         reading.StockGenerators.Add(module.moduleValues);
             }
+
+            // BeamedPowerReceiver switches electric (non-thermal) receivers off at a 95 % waste heat bar, which the
+            // model does not do: with one on board, the thermal receivers are solved like reactors (the bar is kept
+            // below their threshold) instead of with a capped full bar — less power, never the electric receivers'
+            // power at a bar where the game cuts it
+            foreach (var receiver in reading.Receivers)
+                if (!receiver.Thermal)
+                {
+                    foreach (var reactor in reading.Spec.Reactors)
+                        reactor.ThrottlesOnOverheat = true;
+                    break;
+                }
 
             return reading;
         }

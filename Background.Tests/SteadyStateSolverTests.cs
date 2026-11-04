@@ -193,6 +193,167 @@ namespace Background.Tests
             Assert.That(state.RequestedElectricMW, Is.EqualTo(1000));
         }
 
+        /// <summary>
+        /// test_thermal_rx (2026-11-04): InlineWrappedThermalReceiver taking 2251.87 MW of beam, its integrated generator
+        /// (Mk6 efficiency 0.99), and its own radiator, which cannot radiate in thermal mode.
+        /// </summary>
+        private static VesselSpec ThermalReceiver(double radiatorAreaM2, bool radiatorEnabled)
+        {
+            var spec = new VesselSpec();
+            spec.Reactors.Add(new ReactorSpec { ThermalMW = 2251.87, HotBathK = 4500, ThrottlesOnOverheat = false });
+            spec.Generators.Add(new GeneratorSpec { Reactor = 0, Mode = GeneratorMode.Thermal, MaxEfficiency = 0.99 });
+            spec.Radiators.Add(new RadiatorSpec
+            {
+                StefanArea = StefanBoltzmann * radiatorAreaM2 * 1e-6,
+                MaxTemperatureK = 4500,
+                EnvironmentMaxK = 4500,
+                ExternalK = 4,
+                Mass = 10,
+                Enabled = radiatorEnabled
+            });
+            return spec;
+        }
+
+        [Test]
+        public void ThermalReceiver_RadiatorThatCannotRadiate_RunsWithAFullBar()
+        {
+            var spec = ThermalReceiver(radiatorAreaM2: 7.2, radiatorEnabled: false);
+            var state = SteadyStateSolver.Solve(spec, 3.3132723158129571);
+
+            // as the loaded game: the bar is full, the generator runs at 0.99 × (1 − 0.75 × 4500 / 4500)
+            Assert.That(state.ElectricMW, Is.EqualTo(3.3132723158129571).Within(1e-9));
+            Assert.That(state.WasteHeatFill, Is.EqualTo(1));
+            Assert.That(state.GeneratorEfficiency[0], Is.EqualTo(0.2475).Within(1e-12));
+            Assert.That(state.ReactorPowerRatio[0], Is.EqualTo(3.3132723158129571 / 0.2475 / 2251.87).Within(1e-12));
+            Assert.That(state.Overheated, Is.False);
+            Assert.That(state.HeatLimited, Is.False);
+        }
+
+        [Test]
+        public void ThermalReceiver_FullBar_DemandAboveCapacity_GetsTheFullBarCapacity()
+        {
+            var spec = ThermalReceiver(radiatorAreaM2: 7.2, radiatorEnabled: false);
+            var state = SteadyStateSolver.Solve(spec, 1000);
+
+            Assert.That(state.ElectricMW, Is.EqualTo(0.2475 * 2251.87).Within(1e-6));
+            Assert.That(state.ReactorPowerRatio[0], Is.EqualTo(1).Within(1e-12));
+            Assert.That(state.WasteHeatFill, Is.EqualTo(1));
+            Assert.That(state.HeatLimited, Is.True);
+            Assert.That(state.RequestedElectricMW, Is.EqualTo(1000));
+        }
+
+        [Test]
+        public void ThermalReceiver_EnoughRadiators_BalancesBelowAFullBar()
+        {
+            var spec = ThermalReceiver(radiatorAreaM2: 5000, radiatorEnabled: true);
+            var state = SteadyStateSolver.Solve(spec, 100);
+
+            Assert.That(state.ElectricMW, Is.EqualTo(100).Within(1e-9));
+            Assert.That(state.WasteHeatFill, Is.GreaterThan(0).And.LessThan(1));
+            Assert.That(state.HeatLimited, Is.False);
+            AssertHeatBalance(spec, state);
+        }
+
+        [Test]
+        public void ThermalReceiver_CapacityBindsPartwayUpTheBar()
+        {
+            // review: the radiators balance near half a bar, where the generator cannot make the whole request
+            var spec = ThermalReceiver(radiatorAreaM2: 351, radiatorEnabled: true);
+            var state = SteadyStateSolver.Solve(spec, 2000);
+
+            Assert.That(state.WasteHeatFill, Is.GreaterThan(0.3).And.LessThan(0.7));
+            Assert.That(state.ElectricMW, Is.EqualTo(state.CapacityMW).Within(1e-6));
+            Assert.That(state.ElectricMW, Is.EqualTo(state.GeneratorEfficiency[0] * 2251.87).Within(1e-6));
+            Assert.That(state.ElectricMW, Is.LessThan(2000));
+            Assert.That(state.ReactorPowerRatio[0], Is.EqualTo(1).Within(1e-12));
+            Assert.That(state.HeatLimited, Is.False);
+            Assert.That(state.Overheated, Is.False);
+            AssertHeatBalance(spec, state);
+        }
+
+        [Test]
+        public void ThermalReceiver_MinimumRatioWithoutDemand_RunsWithAFullBar()
+        {
+            var spec = ThermalReceiver(radiatorAreaM2: 7.2, radiatorEnabled: false);
+            spec.Reactors[0].MinimumThrottle = 0.2;
+            var state = SteadyStateSolver.Solve(spec, 0);
+
+            Assert.That(state.ElectricMW, Is.EqualTo(0));
+            Assert.That(state.ReactorPowerRatio[0], Is.EqualTo(0.2).Within(1e-12));
+            Assert.That(state.WasteHeatFill, Is.EqualTo(1));
+            Assert.That(state.Overheated, Is.False);
+            Assert.That(state.HeatLimited, Is.False);
+        }
+
+        [Test]
+        public void ThermalReceiver_EnabledRadiatorAtItsMaximumWithAFullBar_PlantStops()
+        {
+            // review: a radiator that can radiate blows up at a full bar at its maximum temperature (FNRadiator):
+            // the model stops the plant instead of running it on a full bar
+            var spec = ThermalReceiver(radiatorAreaM2: 7.2, radiatorEnabled: true);
+            var state = SteadyStateSolver.Solve(spec, 100);
+
+            Assert.That(state.Overheated, Is.True);
+            Assert.That(state.HeatLimited, Is.True);
+            Assert.That(state.ElectricMW, Is.EqualTo(0));
+            Assert.That(state.ReactorPowerRatio[0], Is.EqualTo(0));
+        }
+
+        [Test]
+        public void ThermalReceiver_EnabledRadiatorHeldBelowItsMaximum_RunsWithAFullBar()
+        {
+            // an atmosphere (or a non-graphene radiator's vacuum cap) keeps it below its maximum: it does not blow up
+            var spec = ThermalReceiver(radiatorAreaM2: 7.2, radiatorEnabled: true);
+            spec.Radiators[0].EnvironmentMaxK = 3000;
+            var state = SteadyStateSolver.Solve(spec, 100);
+
+            Assert.That(state.Overheated, Is.False);
+            Assert.That(state.WasteHeatFill, Is.EqualTo(1));
+            Assert.That(state.ElectricMW, Is.EqualTo(100).Within(1e-9));
+            Assert.That(SteadyStateSolver.Radiated(spec, 1), Is.LessThan(state.WasteHeatMW), "the rest of the heat is lost with a capped bar");
+        }
+
+        [Test]
+        public void ThermalReceiver_RadiatorsHotterThanTheGeneratorCanUse_NothingAndHeatLimited()
+        {
+            // review: hot bath 3000 K against 4500 K radiators — the generator's efficiency reaches 0 at 4000 K
+            var spec = ThermalReceiver(radiatorAreaM2: 20, radiatorEnabled: true);
+            spec.Reactors[0].HotBathK = 3000;
+            var state = SteadyStateSolver.Solve(spec, 2000);
+
+            Assert.That(state.ElectricMW, Is.EqualTo(0).Within(1e-9));
+            Assert.That(state.HeatLimited, Is.True);
+            Assert.That(state.Overheated, Is.False);
+            Assert.That(double.IsNaN(state.WasteHeatFill), Is.False);
+        }
+
+        [Test]
+        public void ReceiverAndReactorOnOneVessel_SolvedAsReactors()
+        {
+            // review: the receiver listed first must not make the plant "capped": the reactor would run with no
+            // radiator shedding its heat
+            var spec = ThermalReceiver(radiatorAreaM2: 7.2, radiatorEnabled: false);
+            spec.Reactors.Add(new ReactorSpec { ThermalMW = 742.5, HotBathK = 3000 });
+            spec.Generators.Add(new GeneratorSpec { Reactor = 1, Mode = GeneratorMode.Thermal, MaxEfficiency = 0.99 });
+            var state = SteadyStateSolver.Solve(spec, 500);
+
+            Assert.That(state.ElectricMW, Is.LessThan(1e-6));
+            Assert.That(state.HeatLimited, Is.True);
+            Assert.That(state.WasteHeatFill, Is.LessThanOrEqualTo(0.95 + 1e-9));
+        }
+
+        [Test]
+        public void ReactorWithOnlyARadiatorThatCannotRadiate_StillThrottlesOnHeat()
+        {
+            // the capped bar is for receivers only: a reactor whose heat nothing sheds gives (next to) nothing
+            var spec = PebbleBed(radiatorAreaM2: 5000);
+            spec.Radiators[0].Enabled = false;
+            var state = SteadyStateSolver.Solve(spec, 1000);
+
+            Assert.That(state.ElectricMW, Is.LessThan(1e-6));
+            Assert.That(state.HeatLimited, Is.True);
+        }
+
         [Test]
         public void TwoGenerators_ShareTheDemandByCapacity()
         {

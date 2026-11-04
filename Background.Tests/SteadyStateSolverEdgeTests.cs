@@ -44,10 +44,23 @@ namespace Background.Tests
             Assert.That(double.IsNaN(state.WasteHeatFill), Is.False);
             foreach (var rate in SteadyStateSolver.ResourceRates(spec, state).Values)
                 Assert.That(double.IsNaN(rate) || double.IsInfinity(rate), Is.False, "resource rates finite");
+            // no power from nothing: the generators deliver at most what their sources run at
+            // (the solver reads NaN, infinite and negative inputs as 0)
+            double Clean(double value) => double.IsNaN(value) || double.IsInfinity(value) || value < 0 ? 0 : value;
+            var sourcesMW = 0.0;
+            for (var r = 0; r < spec.Reactors.Count; r++)
+                sourcesMW += state.ReactorPowerRatio[r] * (Clean(spec.Reactors[r].ThermalMW) + Clean(spec.Reactors[r].ChargedMW));
+            Assert.That(state.ElectricMW, Is.LessThanOrEqualTo(sourcesMW * (1 + 1e-9) + 1e-12), "no free power");
             if (!state.Overheated)
             {
                 var radiated = SteadyStateSolver.Radiated(spec, state.WasteHeatFill);
-                Assert.That(radiated, Is.EqualTo(state.WasteHeatMW).Within(1e-5 * Math.Max(1, state.WasteHeatMW)), "heat balance");
+                var capped = spec.Reactors.TrueForAll(r => !r.ThrottlesOnOverheat);
+                if (capped && state.WasteHeatFill >= 1)
+                    // a capped full bar: the heat above what the radiators shed is lost
+                    Assert.That(radiated, Is.LessThanOrEqualTo(state.WasteHeatMW * (1 + 1e-9) + 1e-9), "capped bar");
+                else if (!capped || state.CapacityMW > 0)
+                    // (a capped plant can also settle where the generators' efficiency drops to 0, between grid points)
+                    Assert.That(radiated, Is.EqualTo(state.WasteHeatMW).Within(1e-5 * Math.Max(1, state.WasteHeatMW)), "heat balance");
             }
         }
 
@@ -254,7 +267,9 @@ namespace Background.Tests
                         ChargedMW = random.NextDouble() < 0.4 ? Math.Pow(10, random.NextDouble() * 4) : 0,
                         HotBathK = 1200 + random.NextDouble() * 3500,
                         MinimumThrottle = random.NextDouble() < 0.5 ? random.NextDouble() * 0.2 : 0,
-                        ChargedProducesWasteHeat = random.NextDouble() < 0.2
+                        ChargedProducesWasteHeat = random.NextDouble() < 0.2,
+                        // thermal beamed power receivers' pseudo-reactors (alone: the capped bar; mixed: reactors)
+                        ThrottlesOnOverheat = random.NextDouble() < 0.6
                     };
                     reactor.Fuels.Add(new ResourcePerMJ("Fuel", 1e-9));
                     spec.Reactors.Add(reactor);
