@@ -150,6 +150,9 @@ commit `3b495342` (upstream master on 2026-10-31).
   generators attach to. A receiver in solar thermal, slave or master mode is not modelled (the vessel's power counts as
   not known completely); one switched off or in radiator mode gives nothing. A vessel with a transmitter saved before
   this version keeps its reactors on the catch-up until it is loaded once.
+  The receiver's background save does not ask the vessel's position (a packed vessel is taken at zero dynamic
+  pressure): a new vessel is saved right after assembly, before physics, and that question made the game compute its
+  mass and centre of mass early — NaN orbit and a crash on every launch of a thermal receiver (KNOWN_ISSUES L21).
   BeamedPowerSources (KSPIE's list of transmitters and relays) now lives in every game scene — Kerbalism runs unloaded
   vessels in the space center and tracking station too — one instance per scene, starting empty: upstream it was a
   flight addon with DontDestroyOnLoad and once=false, an instance piled up per flight scene and outside flight the

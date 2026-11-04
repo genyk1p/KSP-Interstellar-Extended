@@ -1125,7 +1125,14 @@ namespace FNPlugin.Beamedpower
             node.SetValue(Background.BackgroundBeams.ReceivesBeams, receiving.ToString(), true);
             node.SetValue(Background.BackgroundBeams.ThermalMode, (thermalMode || isThermalReceiverSlave).ToString(), true);
 
-            var capacity = MaximumReceiverPowerCapacity;
+            // Not MaximumReceiverPowerCapacity / CanBeActiveInAtmosphere: they ask the vessel's position (CalculateDynamicPressure
+            // -> GetVesselPos -> Vessel.GetWorldPos3D), and on a vessel whose first physics stats have not run yet that call
+            // runs them early. A new vessel is saved right after assembly (mods answering onVesselCreate save it, still packed,
+            // before physics): the early stats gave a NaN centre of mass, "had a NaN Orbit and was removed" in a loop and a
+            // game crash on every launch of a thermal receiver (2026-11-04). A packed vessel is landed, splashed or out of the
+            // air: no dynamic pressure.
+            var dynamicPressure = vessel == null || vessel.packed ? 0 : CalculateDynamicPressure();
+            var capacity = CalculateMaximumReceiverPowerCapacity(dynamicPressure);
             node.SetValue(Background.BackgroundBeams.CapacityMW, Background.BackgroundSnapshot.Number(capacity), true);
             node.SetValue(Background.BackgroundBeams.BeamCapacityMW, Background.BackgroundSnapshot.Number(Math.Min(capacity * PowerRatio, capacity * PowerCapacityEfficiency)), true);
             node.SetValue(Background.BackgroundBeams.ElectricFactor, Background.BackgroundSnapshot.Number(WasteheatElectricConversionEfficiency * electricMaxEfficiency), true);
@@ -1142,7 +1149,7 @@ namespace FNPlugin.Beamedpower
             node.SetValue(Background.BackgroundBeams.FacingSurfaceExponent, Background.BackgroundSnapshot.Number(FacingSurfaceExponent), true);
             node.SetValue(Background.BackgroundBeams.FacingEfficiencyExponent, Background.BackgroundSnapshot.Number(FacingEfficiencyExponent), true);
             node.SetValue(Background.BackgroundBeams.SpotsizeNormalizationExponent, Background.BackgroundSnapshot.Number(SpotsizeNormalizationExponent), true);
-            node.SetValue(Background.BackgroundBeams.CanBeActiveInAtmosphere, CanBeActiveInAtmosphere.ToString(), true);
+            node.SetValue(Background.BackgroundBeams.CanBeActiveInAtmosphere, DetermineCanBeActiveInAtmosphere(dynamicPressure).ToString(), true);
 
             // the bands CalculateInputPower selects from: the active one when switchable (for every wavelength), else all
             node.SetValue(Background.BackgroundBeams.SingleBand, canSwitchBandwidthInEditor.ToString(), true);
