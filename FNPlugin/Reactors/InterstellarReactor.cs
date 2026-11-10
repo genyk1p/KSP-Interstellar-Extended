@@ -2411,7 +2411,7 @@ namespace FNPlugin.Reactors
                 }
                 foreach (var product in variant.ReactorProducts.Where(p => !p.Simulate))
                 {
-                    products.Add(new KeyValuePair<string, double>(product.ResourceName, product.AmountProductUsePerMj * fuelUsePerMJMult / FuelEfficiency));
+                    products.Add(new KeyValuePair<string, double>(product.ResourceName, product.AmountProductUsePerMj * fuelUsePerMJMult / product.FuelEfficiencyDivisor(FuelEfficiency)));
                     if (!product.ProduceGlobal)
                         localProducts.Add(product.ResourceName);
                 }
@@ -2604,7 +2604,7 @@ namespace FNPlugin.Reactors
             if (powerInMj.IsInfinityOrNaNorZero())
                 return 0;
 
-            var productSupply = powerInMj * product.AmountProductUsePerMj * fuelUsePerMJMult / FuelEfficiency;
+            var productSupply = powerInMj * product.AmountProductUsePerMj * fuelUsePerMJMult / product.FuelEfficiencyDivisor(FuelEfficiency);
             var fixedProductSupply = productSupply * deltaTime;
 
             if (!product.ProduceGlobal)
@@ -2971,7 +2971,7 @@ namespace FNPlugin.Reactors
                         GUILayout.Label(PluginHelper.FormatMassStr(availabilityInTon, "0.00000") + " / " + PluginHelper.FormatMassStr(maxAvailabilityInTon, "0.00000"), textStyle, GUILayout.Width(150));
                         GUILayout.EndHorizontal();
 
-                        var hourProductionInTon = ongoing_total_power_generated * product.TonsProductUsePerMj * fuelUsePerMJMult / FuelEfficiency * PluginSettings.Config.SecondsInHour;
+                        var hourProductionInTon = ongoing_total_power_generated * product.TonsProductUsePerMj * fuelUsePerMJMult / product.FuelEfficiencyDivisor(FuelEfficiency) * PluginSettings.Config.SecondsInHour;
                         GUILayout.BeginHorizontal();
                         GUILayout.Label(product.FuelName + " " + Localizer.Format("#LOC_KSPIE_Reactor_Production"), boldStyle, GUILayout.Width(150));//Production
                         GUILayout.Label(PluginHelper.FormatMassStr(hourProductionInTon) + " / " + Localizer.Format("#LOC_KSPIE_Reactor_hour"), textStyle, GUILayout.Width(150));//hour

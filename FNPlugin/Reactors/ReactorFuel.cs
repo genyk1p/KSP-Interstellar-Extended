@@ -86,6 +86,7 @@ namespace FNPlugin.Reactors
             Simulate = node.HasValue("simulate") && bool.Parse(node.GetValue("simulate"));
             IsPropellant = !node.HasValue("isPropellant") || bool.Parse(node.GetValue("isPropellant"));
             ProduceGlobal = !node.HasValue("produceGlobal") || bool.Parse(node.GetValue("produceGlobal"));
+            ScalesWithFuelEfficiency = !node.HasValue("scalesWithFuelEfficiency") || bool.Parse(node.GetValue("scalesWithFuelEfficiency"));
             TonsProductUsePerMj = Convert.ToDouble(node.GetValue("ProductionPerMW"));
 
             Definition = PartResourceLibrary.Instance.GetDefinition(FuelName);
@@ -102,6 +103,16 @@ namespace FNPlugin.Reactors
         public PartResourceDefinition Definition { get; }
 
         public bool ProduceGlobal { get; }
+
+        /// <summary>
+        /// False for a product made by neutron capture in a blanket (protactinium-233 from thorium): its amount per MJ is
+        /// fixed by the fissions, while a poor fuel efficiency only burns more fuel per MJ. True (default) divides the
+        /// production by the reactor's FuelEfficiency, like the fuels.
+        /// </summary>
+        public bool ScalesWithFuelEfficiency { get; }
+
+        /// <summary>What the production per MJ is divided by: the reactor's fuel efficiency, or 1.</summary>
+        public double FuelEfficiencyDivisor(double fuelEfficiency) => ScalesWithFuelEfficiency ? fuelEfficiency : 1;
 
         public bool IsPropellant { get; }
         public bool Simulate { get; }

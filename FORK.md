@@ -210,6 +210,29 @@ commit `3b495342` (upstream master on 2026-10-31).
   (upstream's committed binaries are the 1.29.6 ones). Both must be installed together: the new Interstellar.dll
   uses fields added to Interstellar_Redist after 1.29.6 and fails part loading with an old one.
 - `GameData/WarpPlugin/Localization/Parts/ru.cfg`: Russian part descriptions completed (translations missing in 1.29.6 added).
+- Reactor fuel modes checked against physics (`GameData/WarpPlugin/Resources/ReactorFuels.cfg`; the main project's
+  todo/nuc-tz.md, stage N1, numbers from its economy model, nuc_r4_out.csv, column `fix`). No mode produces more energy
+  per kg of fuel than its nuclear reaction can, nor more neutrons than it has:
+  - fuel use per MJ raised to the reaction's energy (101 modes: UF4 fission, the fission–fusion hybrid, T-T, p-Li6,
+    p-Li7, D-Li6 and lithium-6 deuteride, the antimatter-catalysed modes, CNO, proton–carbon, carbon and neon burning,
+    the cyclotron's 2p => D, He => C and He + C => O); the T + He-3 modes are a T, He-3 and D mix and stay;
+  - outputs: oxygen burning products ×0.976, helium-3 of the D-D (tritium) modes and tritium of the D-D (helium-3)
+    modes to the reaction's share, the hybrid U-233 + liquid tritium helium typo (2.35e-12 -> 2.35e-13);
+  - removed: the hybrid's Actinides-Burnup and DepletedFuel-Burnup modes and the Hydrogen-Burnup modes (no physical
+    process), and the fission "Thorium" modes (thorium metal and ThF4: thorium burns and breeds protactinium in the
+    "Thorium Breeding" modes instead), with the 31 `AlternativeFuelTypeN` lines that named only removed groups (they
+    logged "failed to find fuelType" every frame while the fuel was below 99 %);
+  - tritium breeding (`TritiumBreedMultiplier`) of the U-233, U-235, Pu-239 and UF4 fission modes cut to the spare
+    neutrons; "Thorium Breeding" modes: thorium use, protactinium output (added where missing) and breeding by the
+    neutrons left after the protactinium;
+  - the cyclotron's antiproton modes make antimatter at an efficiency of at most 8.32e-5 of the electricity at Q = 1
+    (`NormalisedReactionRate` 0.01 -> 9.252e-6); the singularity modes make antimatter and positrons worth at most
+    8.32e-5 of the reactor power.
+- `ReactorProduct.ScalesWithFuelEfficiency` (`FNPlugin/Reactors/ReactorFuel.cs`; PRODUCT value
+  `scalesWithFuelEfficiency`, default true): false keeps the production per MJ when the reactor's fuel efficiency is
+  below 1 (the same number of fissions breeds the same protactinium; only the fuel use grows). Applied where a product
+  is made (`ProduceReactorProduct`), in the background snapshot and in the reactor window's "Production / hour". Set on
+  every Protactinium-233 product.
 
 ## Merged upstream after 1.29.6 and not released (included here)
 
