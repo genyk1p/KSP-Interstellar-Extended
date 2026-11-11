@@ -228,6 +228,23 @@ commit `3b495342` (upstream master on 2026-10-31).
   - the cyclotron's antiproton modes make antimatter at an efficiency of at most 8.32e-5 of the electricity at Q = 1
     (`NormalisedReactionRate` 0.01 -> 9.252e-6); the singularity modes make antimatter and positrons worth at most
     8.32e-5 of the reactor power.
+- The molten salt reactor (MoltenSaltReactor) has tanks for UF4, Thorium and ThF4, 250 units each like its uranium-233
+  tank (the main project's todo/nuc-tz.md, N1.9): reactor fuels are taken only from the reactor part, and upstream gave
+  it room only for the fuels of each mode's first variant, so the UF4 variant of "Uranium" and the UF4 / ThF4 variants
+  of "Thorium Breeding" could not run (uranium-233 + thorium could, after "Swap Fuel"). Empty by default: mass and dry
+  price unchanged (the reactor module pays for every tank at maxAmount). "Swap Fuel" still sizes the fuels of a mode's
+  first variant by mass (Beryllium, Thorium, Uranium-233 for "Thorium Breeding"); UF4 and ThF4 keep 250. Upstream's
+  "legacy rule" in `InterstellarFissionMSRGC.OnStart` is removed: with ThF4 loaded and no uranium-233 it filled the
+  uranium-233 tank for nothing on every load.
+- The cyclotron (KspiCyclotron) has fuel mode levels by the tree (N1.10): exoticReactions, quantumReactions,
+  extremeReactions — the fuel upgrade nodes of the antimatter engines (VARIES, the antimatter plasma engine). Upstream
+  had none, so its Q stayed Mk1 = 0.125 all game and its modes of tech level 1–3 (p + D => He-3, D + He => Li-6,
+  He + He => C, He + C => O) never opened. Q is 0.25, 0.5 and 1 on the three levels, no higher: antiprotons reach the
+  8.32e-5 cap only at the top.
+- Helium of "Uraninite Processing" by the ore's real helium (N2.5): 1.786e-4 of the uraninite mass (1 cm³ per gram,
+  Britannica 1911), Ratio = 7.5 × the uraninite Ratio by the resource densities — 0.00034575 on the hex unit, KspiISRU
+  and NuclearSaltWaterISRU (was 0.01), 0.00058185 on the large ISRU processor (was 0.03). The small processor makes
+  no helium and still does not.
 - `ReactorProduct.ScalesWithFuelEfficiency` (`FNPlugin/Reactors/ReactorFuel.cs`; PRODUCT value
   `scalesWithFuelEfficiency`, default true): false keeps the production per MJ when the reactor's fuel efficiency is
   below 1 (the same number of fissions breeds the same protactinium; only the fuel use grows). Applied where a product

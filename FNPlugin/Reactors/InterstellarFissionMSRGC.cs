@@ -278,17 +278,10 @@ namespace FNPlugin.Reactors
             _actinideDefinition = PartResourceLibrary.Instance.GetDefinition(ResourceSettings.Config.Actinides);
             _protactiniumDefinition = PartResourceLibrary.Instance.GetDefinition(ResourceSettings.Config.Protactinium233);
 
-            // legacy rule to make old systems function
-            var legacyThorium = part.Resources[ResourceSettings.Config.ThoriumTetraflouride];
-            if (legacyThorium != null && legacyThorium.amount > 0)
-            {
-                var uranium233 = part.Resources[ResourceSettings.Config.Uranium233];
-                if (uranium233 != null && uranium233.amount <= 0)
-                {
-                    uranium233.maxAmount = Math.Max(legacyThorium.maxAmount, uranium233.maxAmount);
-                    uranium233.amount = uranium233.maxAmount;
-                }
-            }
+            // Upstream had a "legacy rule" here for old saves whose molten salt reactor ran on ThF4: with ThF4 in the part and no
+            // uranium-233 it set the uranium-233 tank to max(ThF4, U-233 capacity) and filled it. Removed (todo/nuc-tz.md N1.9):
+            // MoltenSaltReactor now carries a ThF4 tank for its ThF4 breeding modes, and the rule would hand out a full uranium-233
+            // load for nothing on every load of a reactor started on UF4 + ThF4 (uranium-233 empty), and break the fuel mass a swap keeps.
 
             // start as normal
                 base.OnStart(state);
