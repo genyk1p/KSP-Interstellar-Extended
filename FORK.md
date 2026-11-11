@@ -272,11 +272,14 @@ commit `3b495342` (upstream master on 2026-10-31).
   `GameConstants.alcubierre_charge_energy_multiplier` (1e7; 1 switches it off) — a unit of exotic matter takes 1e7 times
   more electricity to charge (`AlcubierreDrive.WarpDriveCharging`); the charge target, the warp field and the flight power
   are unchanged. A charge above its target (charging stopped, warp start failed, slider lowered, vessel lighter) no longer
-  vanishes in one frame: it leaves at `chargePowerPeak`, the highest charging power of this charge (saved; the light-speed
-  flight power or the stable supply when it is 0), with or without power on board, and gives no cooling. "Not enough
-  power to initiate warp" sets the slider back to 100 %, so the drive charges again. Known effect: "Auto Hold Altitude"
-  no longer holds — it moves the slider every frame and expected the charge to follow at once; now the charge changes
-  over days and months.
+  vanishes in one frame: it leaves at the average charging power of the charge stored — `chargeEnergySum` ÷
+  `chargeTimeSum`, energy and time of the frames that charged at the power given, a discharge taking its energy and that
+  energy ÷ the average off them (saved; the light-speed flight power or the stable supply when nothing is counted) — with
+  or without power on board, and gives no cooling. Charging asks for
+  `chargeSupplyFraction` (0.9) of the stable supply, not all of it: with all of it the megajoule buffer ran dry and waste
+  heat hit the 0.9 overheat cut, and reactor, charging and heat swung. "Not enough power to initiate warp" sets the slider
+  back to 100 %, so the drive charges again. "Auto Hold Altitude" is hidden and switched off on load: it moved the slider
+  every frame and expected the charge to follow at once; now the charge changes over days and months.
 - Refinery chemistry checked against physics (the main project's todo/chem-tz.md, stage 2; changed config lines keep the
   old value in a `// chem-tz 2.x, was …` comment):
   - energies per ton (`GameConstants`, each readable from `WarpPluginSettings.cfg` through `PluginSettings`): Haber

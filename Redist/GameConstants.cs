@@ -58,7 +58,7 @@
         public const double atmospheric_non_precooled_limit = 740;
         public const double initial_alcubierre_megajoules_required = 100;
         // energy of an Alcubierre charge per unit of exotic matter, × the 1000 MJ the drive counted before: charging needs this
-        // much more electricity, and a discharge (capped at chargePowerPeak, YaV10 B) and the maintenance decay during it are
+        // much more electricity, and a discharge (capped at the average charging power, YaV10 B) and the maintenance decay during it are
         // this much slower (AlcubierreDrive.WarpDriveCharging). The charge target, the warp field and the flight power stay.
         // Decided YaV1 B ([nuc.mod_fix] alcubierre_charge_mult, todo/nuc-tz.md N5); 1 returns KSPIE's charging cost (the
         // discharge cap stays, so a charge then leaves about as fast as KSPIE charged it)

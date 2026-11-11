@@ -74,12 +74,24 @@ namespace FNPlugin.Propulsion
         public float spaceSafetyDistance = 30;
         [KSPField(groupName = Group, isPersistant = true, guiActive = true, guiActiveEditor = true, guiName = "#LOC_KSPIE_AlcubierreDrive_AntigravityPercentage"), UI_FloatRange(minValue = 0, maxValue = 200, stepIncrement = 2)]//Exotic Matter Percentage
         public float antigravityPercentage;
-        // highest charging power of the charge stored now, MW (todo/nuc-tz.md N5, YaV10 B): a charge above the target leaves at
-        // most at this rate, with or without power on board; saved, so a reloaded vessel discharges at the same rate. Reset
-        // to 0 when the charge is empty; also 0 for a charge made under InfiniteElectricity, from an older save or added by
-        // other means — then the discharge uses the larger of the flight power at light speed and the stable supply
+        // energy charging put into the charge stored now, MJ, and the time it charged, s (todo/nuc-tz.md N5, YaV10 B as corrected
+        // by the coordinator 2026-11-11: "no faster than it was stored" — the average charging power, not the peak of one frame;
+        // the charging power swings frame to frame). A charge above the target leaves at energy ÷ time, with or without power
+        // on board; saved, so a reloaded vessel discharges at the same rate. Counted only in frames that charge at the power
+        // given (the request is above it): not the last top-up to the target, not the frames holding it, not under
+        // InfiniteElectricity. A discharge takes its energy off the sum and that energy ÷ the average off the time (the average
+        // stays), so after a partial discharge and a new charge the sums hold the charge stored now. Reset to 0 when the charge is
+        // empty. With nothing counted (a charge made under the cheat, from an older save or added by other means) the discharge
+        // uses the larger of the flight power at light speed and the stable supply
         [KSPField(isPersistant = true)]
-        public double chargePowerPeak;
+        public double chargeEnergySum;
+        [KSPField(isPersistant = true)]
+        public double chargeTimeSum;
+        // part of the stable electric supply charging asks for (todo/nuc-tz.md N5, YaV11 B): with all of it the megajoule
+        // buffer ran dry while the reactor ramped up and waste heat reached 0.9, where the overheat cut stops charging — the
+        // reactor, charging and heat swung (T12, 0.2 TW on average of 1.2). The rest keeps the buffer and the radiators ahead
+        [KSPField]
+        public double chargeSupplyFraction = 0.9;
         [KSPField(groupName = Group, guiActive = false, guiActiveEditor = false, guiName = "#LOC_KSPIE_AlcubierreDrive_warpdriveType")]
         public string warpdriveType = "Alcubierre Drive";
         [KSPField(groupName = Group, guiActive = false, guiActiveEditor = true, guiName = "#LOC_KSPIE_AlcubierreDrive_engineMass", guiFormat = "F3", guiUnits = " t")]
@@ -166,7 +178,11 @@ namespace FNPlugin.Propulsion
         public bool matchExitToDestinationSpeed = true;
         [KSPField(groupName = Group, isPersistant = true, guiActive = true, guiActiveEditor = true, guiName = "#LOC_KSPIE_AlcubierreDrive_AutoMaximizeWarpSpeed"), UI_Toggle(disabledText = "#LOC_KSPIE_AlcubierreDrive_Disabled", enabledText = "#LOC_KSPIE_AlcubierreDrive_Enabled", affectSymCounterparts = UI_Scene.All)]//Auto Maximize Warp Speed -Disabled-Enabled
         public bool maximizeWarpSpeed = false;
-        [KSPField(groupName = Group, isPersistant = true, guiActive = true, guiActiveEditor = true, guiName = "#LOC_KSPIE_AlcubierreDrive_AutoHoldAltitude"), UI_Toggle(disabledText = "#LOC_KSPIE_AlcubierreDrive_Disabled", enabledText = "#LOC_KSPIE_AlcubierreDrive_Enabled", affectSymCounterparts = UI_Scene.All)]//Auto Hold Altitude--Disabled--Enabled
+        // Hidden and switched off on load (todo/nuc-tz.md N5, YaV12 A): the regulator moves the antigravity slider every frame and
+        // expects the charge to follow at once, but charging now takes days (YaV1 B) — it no longer holds anything. The field
+        // stays because KSPIE's own code still reads and clears it (StartCharging, StopCharging, the slider handler,
+        // GenerateAntiGravity); the antigravity slider stays
+        [KSPField(groupName = Group, isPersistant = true, guiActive = false, guiActiveEditor = false, guiName = "#LOC_KSPIE_AlcubierreDrive_AutoHoldAltitude"), UI_Toggle(disabledText = "#LOC_KSPIE_AlcubierreDrive_Disabled", enabledText = "#LOC_KSPIE_AlcubierreDrive_Enabled", affectSymCounterparts = UI_Scene.All)]//Auto Hold Altitude--Disabled--Enabled
         public bool holdAltitude;
         [KSPField(groupName = Group, isPersistant = true, guiActiveEditor = true, guiName = "Main Control"), UI_Toggle(disabledText = "#LOC_KSPIE_AlcubierreDrive_Enabled", enabledText = "#LOC_KSPIE_AlcubierreDrive_Disabled", affectSymCounterparts = UI_Scene.None)]
         public bool IsSlave;
@@ -801,6 +817,13 @@ namespace FNPlugin.Propulsion
 
             InstanceID = GetInstanceID();
 
+            // YaV12 A: a vessel or craft saved with Auto Hold Altitude on gets it off
+            if (holdAltitude)
+            {
+                Debug.Log("[KSPI]: AlcubierreDrive " + part.name + ": Auto Hold Altitude switched off on load (hidden, YaV12 A)");
+                holdAltitude = false;
+            }
+
             if (IsSlave)
                 Debug.Log("[KSPI] - AlcubierreDrive Slave " + InstanceID + " Started");
             else
@@ -826,7 +849,7 @@ namespace FNPlugin.Propulsion
                 Fields[nameof(showWindow)].guiActive = !IsSlave;
                 Fields[nameof(matchExitToDestinationSpeed)].guiActive = !IsSlave;
                 Fields[nameof(maximizeWarpSpeed)].guiActive = !IsSlave;
-                Fields[nameof(holdAltitude)].guiActive = !IsSlave;
+                Fields[nameof(holdAltitude)].guiActive = false; // YaV12 A, see the field
                 Fields[nameof(spaceSafetyDistance)].guiActive = !IsSlave;
                 Fields[nameof(maximumAllowedWarpThrotle)].guiActive = !IsSlave;
                 Fields[nameof(warpToMassRatio)].guiActive = !IsSlave;
@@ -1418,11 +1441,14 @@ namespace FNPlugin.Propulsion
         {
             part.GetConnectedResourceTotals(_exoticResourceDefinition.id, out _currentExoticMatter, out _maxExoticMatter);
 
-            // not "== 0": coils sharing the exotic matter can keep a rounding remainder after a full discharge, and the old peak
-            // would carry into the next charge. 1e-9 units is about 10 MJ; while a charge starts below it the peak is re-set
-            // every frame from that frame's power, which is the same
+            // not "== 0": coils sharing the exotic matter can keep a rounding remainder after a full discharge, and the old sums
+            // would carry into the next charge. 1e-9 units is about 10 MJ of charging: the first frames of a new charge are lost
+            // to the sums, which is nothing against its length
             if (_currentExoticMatter <= 1e-9)
-                chargePowerPeak = 0;
+            {
+                chargeEnergySum = 0;
+                chargeTimeSum = 0;
+            }
 
             vesselTotalMass = vessel.GetTotalMass();
             if (totalWarpPower != 0 && vesselTotalMass != 0)
@@ -1482,13 +1508,14 @@ namespace FNPlugin.Propulsion
                 if (currentPowerRequired < 0)
                 {
                     // charge above the target (charging stopped, warp start requested or aborted near a body, slider lowered,
-                    // vessel lighter): KSPIE dropped the excess in one frame; it now leaves at most at the highest charging
+                    // vessel lighter): KSPIE dropped the excess in one frame; it now leaves at most at the average charging
                     // power (YaV10 B), and the maintenance decay already in _exoticMatterProduced is divided by the same
                     // multiplier in the conversion below
                     chargeMultiplier = GameConstants.alcubierre_charge_energy_multiplier;
                     discharging = true;
+                    var averageChargePower = chargeTimeSum > 0 ? chargeEnergySum / chargeTimeSum : 0;
                     currentPowerRequired = Math.Max(currentPowerRequired * chargeMultiplier,
-                        -(chargePowerPeak > 0 ? chargePowerPeak : Math.Max(minPowerRequirementForLightSpeed, _stablePowerSupply)));
+                        -(averageChargePower > 0 ? averageChargePower : Math.Max(minPowerRequirementForLightSpeed, _stablePowerSupply)));
                     _exoticMatterProduced += currentPowerRequired;
                     chargePowerDraw = 0;
                 }
@@ -1499,9 +1526,11 @@ namespace FNPlugin.Propulsion
 
                     _stablePowerSupply = GetAvailableStableSupply(ResourceSettings.Config.ElectricPowerInMegawatt);
 
+                    // a part of the stable supply, not all of it (YaV11 B, chargeSupplyFraction); the light-speed flight power
+                    // stays the floor, as in KSPIE (below it the insufficient power timeout stops charging anyway)
                     chargePowerDraw = CheatOptions.InfiniteElectricity
                         ? currentPowerRequired
-                        : Math.Min(currentPowerRequired, Math.Max(minPowerRequirementForLightSpeed, _stablePowerSupply));
+                        : Math.Min(currentPowerRequired, Math.Max(minPowerRequirementForLightSpeed, _stablePowerSupply * chargeSupplyFraction));
 
                     var resourceBarRatio = GetResourceBarRatio(ResourceSettings.Config.ElectricPowerInMegawatt);
                     var effectiveResourceThrottling = resourceBarRatio > 0.5 ? 1 : resourceBarRatio * 2;
@@ -1510,9 +1539,13 @@ namespace FNPlugin.Propulsion
                         ? chargePowerDraw
                         : ConsumeFnResourcePerSecond(overheatModifier * chargePowerDraw * effectiveResourceThrottling, ResourceSettings.Config.ElectricPowerInMegawatt);
 
-                    // the cheat charges in one frame: its power is no rate to discharge at
-                    if (!CheatOptions.InfiniteElectricity)
-                        chargePowerPeak = Math.Max(chargePowerPeak, _exoticMatterProduced);
+                    // average charging power (YaV10 B): frames still short of the target count with whatever power they got,
+                    // a throttled or overheated frame too; the cheat charges in one frame, its power is no rate to discharge at
+                    if (!CheatOptions.InfiniteElectricity && currentPowerRequired > chargePowerDraw)
+                    {
+                        chargeEnergySum += _exoticMatterProduced * TimeWarp.fixedDeltaTime;
+                        chargeTimeSum += TimeWarp.fixedDeltaTime;
+                    }
 
                     if (!CheatOptions.InfinitePropellant && _stablePowerSupply < minPowerRequirementForLightSpeed)
                         _insufficientPowerTimeout--;
@@ -1547,6 +1580,16 @@ namespace FNPlugin.Propulsion
                 : Math.Min(_currentRequiredExoticMatter, exoticMatterFromPower);
 
             part.RequestResource(ResourceSettings.Config.ExoticMatter, -producedExoticMatter);
+
+            // the energy that left takes its share of the sums, at the same average (YaV10 B): the rate stays through the
+            // discharge, and a later charge mixes only with what is still stored, not with what already left
+            if (discharging && producedExoticMatter < 0 && chargeEnergySum > 0 && chargeTimeSum > 0)
+            {
+                var averageChargePower = chargeEnergySum / chargeTimeSum;
+                var dischargedEnergy = -producedExoticMatter * 1000 * powerRequirementMultiplier * chargeMultiplier;
+                chargeEnergySum = Math.Max(0, chargeEnergySum - dischargedEnergy);
+                chargeTimeSum = Math.Max(0, chargeTimeSum - dischargedEnergy / averageChargePower);
+            }
         }
 
         private void GenerateAntiGravity()
