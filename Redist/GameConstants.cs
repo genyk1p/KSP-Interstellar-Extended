@@ -34,6 +34,9 @@
         public const double rad_const_h = 1000;
         public const double atmospheric_non_precooled_limit = 740;
         public const double initial_alcubierre_megajoules_required = 100;
+        // highest antimatter (and positron) mass made per unit of electricity, as AntimatterGenerator efficiency:
+        // kg = efficiency × MJ × 1e6 / (2 c²). Decided YaV3 A ([nuc.mod_fix] antimatter_eff_cap, todo/nuc-tz.md N2.7); 1 switches it off
+        public const double antimatter_production_efficiency_cap = 8.32e-5;
         public const double telescopePerformanceTimescale = 2.1964508725630127431022388314009e-8;
         public const double telescopeBaseScience = 0.1666667;
         public const double telescopeGLensScience = 5;

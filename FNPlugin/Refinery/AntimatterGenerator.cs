@@ -1,4 +1,5 @@
-﻿using FNPlugin.Constants;
+﻿using System;
+using FNPlugin.Constants;
 
 namespace FNPlugin.Refinery
 {
@@ -31,9 +32,11 @@ namespace FNPlugin.Refinery
             if (PluginHelper.UpgradeAvailable("ScienceLabUpgradeE"))
                 techLevel++;
 
+            // one divisor per stage; upstream had no "else" after stage 5, so stage 5 also took the stage 0 divisor
+            // (÷ 20 ÷ 50000), lower than stage 4 (todo/nuc-tz.md N2.7)
             if (techLevel >= 5)
                 _efficiency /= 20;
-            if (techLevel == 4)
+            else if (techLevel == 4)
                 _efficiency /= 100;
             else if (techLevel == 3)
                 _efficiency /= 500;
@@ -43,6 +46,10 @@ namespace FNPlugin.Refinery
                 _efficiency /= 10000;
             else
                 _efficiency /= 50000;
+
+            // physical ceiling of antimatter made per unit of electricity (nuc-tz N2.7, YaV3 A): without it the else
+            // above lifts the free electron laser at stage 5 to 5.7e-2
+            _efficiency = Math.Min(_efficiency, GameConstants.antimatter_production_efficiency_cap);
         }
 
         public void Produce(double energyProvidedInMegajoules)

@@ -233,6 +233,24 @@ commit `3b495342` (upstream master on 2026-10-31).
   below 1 (the same number of fissions breeds the same protactinium; only the fuel use grows). Applied where a product
   is made (`ProduceReactorProduct`), in the background snapshot and in the reactor window's "Production / hour". Set on
   every Protactinium-233 product.
+- Part converters checked against physics (the main project's todo/nuc-tz.md, stage N2; each changed line keeps the old
+  value in a `// nuc-tz N2.x, was …` comment):
+  - UDD production (KspiEpsteinUDD) makes 0.000162 instead of 0.000256 UDD (mass of the deuterium put in);
+  - "Uranium-233 manufacturer" removed from the HaberBosch hex and KspiISRU (it made U-233 out of enriched uranium:
+    U-233 comes only from thorium breeding); UF4 production gives back 932 oxygen (all of the oxide's), ThF4 production
+    takes 2.355 liquid fluorine (enough for all the thorium; three parts);
+  - LiD fabrication (ISRU_Converter) takes 0.943 liquid deuterium, LiH production (KspiISRU) 1132 hydrogen;
+  - nuclear salt water from U-233 (salt tank mixer and NuclearSaltWaterISRU) gives 9.6906 instead of 9.8076;
+  - uraninite processing on five parts runs at the main project's mine rate (enriched uranium at 228 SWU, depleted
+    uranium by the uranium balance), at the old power;
+  - spodumene, salt and monazite processing on four parts take 100 EC/s and run at the rate that power can really
+    split those ores (twice the minimum free energy), the large processor without its ×2 bonus; monazite no longer
+    gives caesium (it holds none);
+  - kerbsteinDrive1's FNPowerGenerator uses 1.317e-8 fusion pellets per MJ (8e-9 got more energy per kg than D-He3
+    holds).
+- `AntimatterGenerator` (antimatter factories and the science lab's antimatter): one divisor per research stage (stage 5
+  also took the stage 0 divisor) and the efficiency capped at `GameConstants.antimatter_production_efficiency_cap`
+  (8.32e-5; 1 switches the cap off). The background recipe of AntimatterFactory uses the same efficiency.
 
 ## Merged upstream after 1.29.6 and not released (included here)
 
