@@ -18,8 +18,9 @@ namespace FNPlugin.Refinery.Activity
             EnergyPerTon = PluginSettings.Config.PechineyUgineKuhlmannEnergyPerTon;
         }
 
-        private const double AmmoniaMassConsumptionRatio = (2 * 35.04) / (2 * 35.04 + 34.0147);
-        private const double HydrogenPeroxideMassConsumptionRatio = 34.0147 / (2 * 35.04 + 34.0147);
+        // chem-tz 2.4 (XR15): ammonia is NH3, 17.031 g/mol; was 35.04 (ammonium hydroxide)
+        private const double AmmoniaMassConsumptionRatio = (2 * 17.031) / (2 * 17.031 + 34.0147);
+        private const double HydrogenPeroxideMassConsumptionRatio = 34.0147 / (2 * 17.031 + 34.0147);
         private const double HydrazineMassProductionRatio = 32.04516 / (32.04516 + 2 * 18.01528);
         private const double WaterMassProductionRatio = (2 * 18.01528) / (32.04516 + 2 * 18.01528);
 

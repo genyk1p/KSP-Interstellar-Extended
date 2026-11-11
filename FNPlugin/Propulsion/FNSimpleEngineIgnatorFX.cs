@@ -33,7 +33,8 @@ namespace FNPlugin.Propulsion
                 remainingIgnitions = initialIgnitions;
         }
 
-        [KSPEvent(name = "ReloadIgnitor", guiName = "#LOC_KSPIE_FNSimpleEngineIgnatorFX_ReloadIgnitors", active = true, externalToEVAOnly = true, guiActive = false, guiActiveUnfocused = true, unfocusedRange = 3.5f)]//Reload Ignitors
+        // eng-tz E6g (DP15): no free maintenance on EVA; servicing this part is left to Homestead maintenance (E9a, not written yet); the button is hidden
+        [KSPEvent(name = "ReloadIgnitor", guiName = "#LOC_KSPIE_FNSimpleEngineIgnatorFX_ReloadIgnitors", active = true, externalToEVAOnly = true, guiActive = false, guiActiveUnfocused = false, unfocusedRange = 3.5f)]//Reload Ignitors
         public void ReloadIgnitor()
         {
             var kervalOnEva = FlightGlobals.ActiveVessel.GetVesselCrew().First();
@@ -43,6 +44,7 @@ namespace FNPlugin.Propulsion
                 var message = Localizer.Format("#LOC_KSPIE_FNSimpleEngineIgnatorFX_PostMsg1");//"Failed to reload Ignitors. Vessel must be landed on firm ground"
                 Debug.Log("[KSPI]: " + message);
                 ScreenMessages.PostScreenMessage(message, 6.0f, ScreenMessageStyle.UPPER_CENTER);
+                return; // E6g: the message said "failed", but the ignitors were reloaded in flight anyway
             }
 
             var meetProfessionRequirement = reloadRequiresEngineer == false || kervalOnEva.trait == "Engineer"; // fork: trait is the config name, Title is localized (never "Engineer" on ru)

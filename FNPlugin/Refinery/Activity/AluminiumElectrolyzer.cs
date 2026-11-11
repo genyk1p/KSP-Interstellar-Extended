@@ -17,6 +17,11 @@ namespace FNPlugin.Refinery.Activity
             EnergyPerTon = PluginSettings.Config.AluminiumElectrolysisEnergyPerTon;
         }
 
+        // chem-tz 2.2 (XR18): 2 Al2O3 => 4 Al + 3 O2 by molar masses (Al 26.9815385, O 15.999, Al2O3 101.960077);
+        // was 1 t of aluminium and 1.5 t of oxygen from 1 t of alumina
+        private const double AluminiumMassByFraction = 2 * 26.9815385 / 101.960077;
+        private const double OxygenMassByFraction = 1 - AluminiumMassByFraction;
+
         private string _aluminaResourceName;
         private string _aluminiumResourceName;
         private string _oxygenResourceName;
@@ -62,8 +67,8 @@ namespace FNPlugin.Refinery.Activity
 
             _current_rate = CurrentPower / EnergyPerTon;
             _aluminaConsumptionRate = _resources.RequestResource(_aluminaResourceName, _current_rate * fixedDeltaTime / _aluminaDensity, ResourceFlowMode.ALL_VESSEL) / fixedDeltaTime * _aluminaDensity;
-            _aluminiumProductionRate = _resources.RequestResource(_aluminiumResourceName, -_aluminaConsumptionRate * fixedDeltaTime / _aluminiumDensity, ResourceFlowMode.ALL_VESSEL) * _aluminiumDensity / fixedDeltaTime;
-            _oxygenProductionRate = _resources.RequestResource(_oxygenResourceName, -GameConstants.aluminiumElectrolysisMassRatio * _aluminaConsumptionRate * fixedDeltaTime / _oxygenDensity, ResourceFlowMode.ALL_VESSEL) * _oxygenDensity / fixedDeltaTime;
+            _aluminiumProductionRate = _resources.RequestResource(_aluminiumResourceName, -AluminiumMassByFraction * _aluminaConsumptionRate * fixedDeltaTime / _aluminiumDensity, ResourceFlowMode.ALL_VESSEL) * _aluminiumDensity / fixedDeltaTime;
+            _oxygenProductionRate = _resources.RequestResource(_oxygenResourceName, -OxygenMassByFraction * _aluminaConsumptionRate * fixedDeltaTime / _oxygenDensity, ResourceFlowMode.ALL_VESSEL) * _oxygenDensity / fixedDeltaTime;
             UpdateStatusMessage();
         }
 

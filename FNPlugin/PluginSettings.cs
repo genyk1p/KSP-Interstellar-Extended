@@ -38,6 +38,26 @@ namespace FNPlugin
         public double GlobalThermalNozzlePowerMaxThrustMult { get; private set; } = 1;
         public double GlobalElectricEnginePowerMaxThrustMult { get; private set; } = 1;
         public double HaberProcessEnergyPerTon { get; private set; } = GameConstants.haberProcessEnergyPerTon;
+        // chemistry stage 2 (todo/chem-tz.md): own energies of the activities that borrowed another's (2.1); the atmosphere
+        // extractor's default and per-product liquefaction prices (2.7)
+        public double PartialMethaneOxidationEnergyPerTon { get; private set; } = GameConstants.partialMethaneOxidationEnergyPerTon;
+        public double WaterGasShiftEnergyPerTon { get; private set; } = GameConstants.waterGasShiftEnergyPerTon;
+        public double ReverseWaterGasShiftEnergyPerTon { get; private set; } = GameConstants.reverseWaterGasShiftEnergyPerTon;
+        public double MethanePyrolysisEnergyPerTon { get; private set; } = GameConstants.methanePyrolysisEnergyPerTon;
+        public double AtmosphereSeparationDefaultEnergyPerTon { get; private set; } = GameConstants.atmosphereSeparationDefaultEnergyPerTon;
+        public double LiquefactionEnergyPerTonHydrogen { get; private set; } = GameConstants.liquefactionEnergyPerTonHydrogen;
+        public double LiquefactionEnergyPerTonHelium { get; private set; } = GameConstants.liquefactionEnergyPerTonHelium;
+        public double LiquefactionEnergyPerTonDeuterium { get; private set; } = GameConstants.liquefactionEnergyPerTonDeuterium;
+        public double LiquefactionEnergyPerTonNitrogen { get; private set; } = GameConstants.liquefactionEnergyPerTonNitrogen;
+        public double LiquefactionEnergyPerTonOxygen { get; private set; } = GameConstants.liquefactionEnergyPerTonOxygen;
+        public double LiquefactionEnergyPerTonMethane { get; private set; } = GameConstants.liquefactionEnergyPerTonMethane;
+        public double LiquefactionEnergyPerTonAmmonia { get; private set; } = GameConstants.liquefactionEnergyPerTonAmmonia;
+        public double LiquefactionEnergyPerTonArgon { get; private set; } = GameConstants.liquefactionEnergyPerTonArgon;
+        public double LiquefactionEnergyPerTonCarbonMonoxide { get; private set; } = GameConstants.liquefactionEnergyPerTonCarbonMonoxide;
+        public double LiquefactionEnergyPerTonNeon { get; private set; } = GameConstants.liquefactionEnergyPerTonNeon;
+        public double LiquefactionEnergyPerTonKrypton { get; private set; } = GameConstants.liquefactionEnergyPerTonKrypton;
+        public double LiquefactionEnergyPerTonXenon { get; private set; } = GameConstants.liquefactionEnergyPerTonXenon;
+        public double LiquefactionEnergyPerTonCarbonDioxide { get; private set; } = GameConstants.liquefactionEnergyPerTonCarbonDioxide;
         public double HighCoreTempThrustMult { get; private set; } = GameConstants.HighCoreTempThrustMultiplier;
         public double IspCoreTempMult { get; private set; } = GameConstants.IspCoreTemperatureMultiplier;
         public double LowCoreTempBaseThrust { get; private set; }
@@ -90,6 +110,24 @@ namespace FNPlugin
             UpdateDoubleWithConfigNode(pluginSettings, nameof(GlobalThermalNozzlePowerMaxThrustMult), value => GlobalThermalNozzlePowerMaxThrustMult = value);
             UpdateDoubleWithConfigNode(pluginSettings, nameof(GlobalElectricEnginePowerMaxThrustMult), value => GlobalElectricEnginePowerMaxThrustMult = value);
             UpdateDoubleWithConfigNode(pluginSettings, nameof(HaberProcessEnergyPerTon), value => HaberProcessEnergyPerTon = value);
+            UpdateDoubleWithConfigNode(pluginSettings, nameof(PartialMethaneOxidationEnergyPerTon), value => PartialMethaneOxidationEnergyPerTon = value);
+            UpdateDoubleWithConfigNode(pluginSettings, nameof(WaterGasShiftEnergyPerTon), value => WaterGasShiftEnergyPerTon = value);
+            UpdateDoubleWithConfigNode(pluginSettings, nameof(ReverseWaterGasShiftEnergyPerTon), value => ReverseWaterGasShiftEnergyPerTon = value);
+            UpdateDoubleWithConfigNode(pluginSettings, nameof(MethanePyrolysisEnergyPerTon), value => MethanePyrolysisEnergyPerTon = value);
+            UpdateDoubleWithConfigNode(pluginSettings, nameof(AtmosphereSeparationDefaultEnergyPerTon), value => AtmosphereSeparationDefaultEnergyPerTon = value);
+            UpdateDoubleWithConfigNode(pluginSettings, nameof(LiquefactionEnergyPerTonHydrogen), value => LiquefactionEnergyPerTonHydrogen = value);
+            UpdateDoubleWithConfigNode(pluginSettings, nameof(LiquefactionEnergyPerTonHelium), value => LiquefactionEnergyPerTonHelium = value);
+            UpdateDoubleWithConfigNode(pluginSettings, nameof(LiquefactionEnergyPerTonDeuterium), value => LiquefactionEnergyPerTonDeuterium = value);
+            UpdateDoubleWithConfigNode(pluginSettings, nameof(LiquefactionEnergyPerTonNitrogen), value => LiquefactionEnergyPerTonNitrogen = value);
+            UpdateDoubleWithConfigNode(pluginSettings, nameof(LiquefactionEnergyPerTonOxygen), value => LiquefactionEnergyPerTonOxygen = value);
+            UpdateDoubleWithConfigNode(pluginSettings, nameof(LiquefactionEnergyPerTonMethane), value => LiquefactionEnergyPerTonMethane = value);
+            UpdateDoubleWithConfigNode(pluginSettings, nameof(LiquefactionEnergyPerTonAmmonia), value => LiquefactionEnergyPerTonAmmonia = value);
+            UpdateDoubleWithConfigNode(pluginSettings, nameof(LiquefactionEnergyPerTonArgon), value => LiquefactionEnergyPerTonArgon = value);
+            UpdateDoubleWithConfigNode(pluginSettings, nameof(LiquefactionEnergyPerTonCarbonMonoxide), value => LiquefactionEnergyPerTonCarbonMonoxide = value);
+            UpdateDoubleWithConfigNode(pluginSettings, nameof(LiquefactionEnergyPerTonNeon), value => LiquefactionEnergyPerTonNeon = value);
+            UpdateDoubleWithConfigNode(pluginSettings, nameof(LiquefactionEnergyPerTonKrypton), value => LiquefactionEnergyPerTonKrypton = value);
+            UpdateDoubleWithConfigNode(pluginSettings, nameof(LiquefactionEnergyPerTonXenon), value => LiquefactionEnergyPerTonXenon = value);
+            UpdateDoubleWithConfigNode(pluginSettings, nameof(LiquefactionEnergyPerTonCarbonDioxide), value => LiquefactionEnergyPerTonCarbonDioxide = value);
             UpdateDoubleWithConfigNode(pluginSettings, nameof(HighCoreTempThrustMult), value => HighCoreTempThrustMult = value);
             UpdateDoubleWithConfigNode(pluginSettings, nameof(IspCoreTempMult), value => IspCoreTempMult = value);
             UpdateDoubleWithConfigNode(pluginSettings, nameof(LowCoreTempBaseThrust), value => LowCoreTempBaseThrust = value);

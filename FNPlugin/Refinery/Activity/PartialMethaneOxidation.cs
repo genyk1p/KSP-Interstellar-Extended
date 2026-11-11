@@ -17,7 +17,7 @@ namespace FNPlugin.Refinery.Activity
             ActivityName = "Partial Oxidation of Methane";
             Formula = "2CH<size=7>4</size> + O<size=7>2</size> => 2CO + 4H<size=7>2</size>";
             PowerRequirements = PluginSettings.Config.BaseELCPowerConsumption;
-            EnergyPerTon = PluginSettings.Config.ElectrolysisEnergyPerTon;
+            EnergyPerTon = PluginSettings.Config.PartialMethaneOxidationEnergyPerTon; // chem-tz 2.1, was ElectrolysisEnergyPerTon
         }
 
         // Fork: 2 CH4 + O2 => 2 CO + 4 H2 (molar masses CH4 16.043, O2 31.998, CO 28.010, H2 2.016), mass fractions of the

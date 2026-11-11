@@ -14,7 +14,7 @@ namespace FNPlugin.Refinery.Activity
         {
             ActivityName = "Reverse Water Gas Shift";
             PowerRequirements = PluginSettings.Config.BaseHaberProcessPowerConsumption * 5;
-            EnergyPerTon = PluginSettings.Config.HaberProcessEnergyPerTon;
+            EnergyPerTon = PluginSettings.Config.ReverseWaterGasShiftEnergyPerTon; // chem-tz 2.1, was HaberProcessEnergyPerTon
         }
 
         private const double WaterMassByFraction = 18.01528 / (18.01528 + 28.010);

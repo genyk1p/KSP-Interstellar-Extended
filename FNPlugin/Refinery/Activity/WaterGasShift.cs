@@ -15,7 +15,7 @@ namespace FNPlugin.Refinery.Activity
             ActivityName = "Water Gas Shift";
             Formula = "H<size=7>2</size>0 + CO => CO<size=7>2</size> + H<size=7>2</size>";
             PowerRequirements = PluginSettings.Config.BaseHaberProcessPowerConsumption * 5;
-            EnergyPerTon = PluginSettings.Config.HaberProcessEnergyPerTon;
+            EnergyPerTon = PluginSettings.Config.WaterGasShiftEnergyPerTon; // chem-tz 2.1, was HaberProcessEnergyPerTon
         }
 
         private const double WaterMassByFraction = 18.01528 / (18.01528 + 28.010);

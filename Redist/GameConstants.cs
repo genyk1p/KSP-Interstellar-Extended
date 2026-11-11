@@ -14,13 +14,36 @@
         public const double baseHaberProcessPowerConsumption = 20;
         public const double baseUraniumAmmonolysisPowerConsumption = 12;
         public const double anthraquinoneEnergyPerTon = 1834.321;
-        public const double haberProcessEnergyPerTon = 34200;
+        // chemistry stage 2 (todo/chem-tz.md 2.1, decisions XV4, XV8, XV11), MJ per ton of the activity's input or output
+        // as its file counts it; PluginSettings reads each so WarpPluginSettings.cfg can override it
+        public const double haberProcessEnergyPerTon = 2880; // was 34200
+        public const double partialMethaneOxidationEnergyPerTon = 453;
+        public const double waterGasShiftEnergyPerTon = 158;
+        public const double reverseWaterGasShiftEnergyPerTon = 1950; // per ton of CO2 + H2 in; = 0.89 MWh per ton of CO out (XV11)
+        public const double methanePyrolysisEnergyPerTon = 5921.6; // 95 kJ/mol (XV8)
+        // atmosphere separation (chem 2.7): MJ per ton of a product, its liquefaction (= kJ/kg; the same prices as the
+        // zzz_ChemLiquefaction patch, XV8, KR4). The default is also the price of every product without its own, and the
+        // energy per ton of an atmosphere none of whose products the extractor knows
+        public const double atmosphereSeparationDefaultEnergyPerTon = 3240;
+        public const double liquefactionEnergyPerTonHydrogen = 36000;
+        public const double liquefactionEnergyPerTonHelium = 20340;
+        public const double liquefactionEnergyPerTonDeuterium = 20130;
+        public const double liquefactionEnergyPerTonNitrogen = 3240;
+        public const double liquefactionEnergyPerTonOxygen = 3240;
+        public const double liquefactionEnergyPerTonMethane = 2200;
+        public const double liquefactionEnergyPerTonAmmonia = 356.5;
+        public const double liquefactionEnergyPerTonArgon = 1430;
+        public const double liquefactionEnergyPerTonCarbonMonoxide = 2230;
+        public const double liquefactionEnergyPerTonNeon = 3910;
+        public const double liquefactionEnergyPerTonKrypton = 550;
+        public const double liquefactionEnergyPerTonXenon = 250;
+        public const double liquefactionEnergyPerTonCarbonDioxide = 700;
         public const double waterElectrolysisEnergyPerTon = 18159;
         public const double aluminiumElectrolysisEnergyPerTon = 35485.714;
         public const double pechineyUgineKuhlmannEnergyPerTon = 1021;
         public const double EarthAtmospherePressureAtSeaLevel = 101.325;
         public const double EarthRadius = 6371000;
-        public const double aluminiumElectrolysisMassRatio = 1.5;
+        public const double aluminiumElectrolysisMassRatio = 1.5; // no longer read: AluminiumElectrolyzer splits alumina by molar masses (chem 2.2)
         public const double deuterium_abudance = 0.00015625;
         public const double deuterium_timescale = 0.0016667;
         public const double baseReprocessingRate = 400;

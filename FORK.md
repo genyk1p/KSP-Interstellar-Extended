@@ -25,8 +25,8 @@ commit `3b495342` (upstream master on 2026-10-31).
   became `CustomPushController`, values are set with `ModuleWaterfallFX.SetControllerValue`).
 - `build.ps1`: build with the .NET SDK, no Visual Studio needed; `-Deploy` copies into a KSP install.
 - Beam emitter wear (`FNPlugin/Beamedpower/BeamGeneratorWear.cs`, `GameData/WarpPlugin/Patches/BeamGeneratorWear.cfg`):
-  conversion efficiency drops with the hours run at full power (faster with waste heat), an engineer on EVA replaces
-  the emitters. With Kerbalism, a `Reliability` on the generator module; the transmitter stops the beam when the
+  conversion efficiency drops with the hours run at full power (faster with waste heat); an engineer on EVA replaced
+  the emitters until E6g hid that button (below). With Kerbalism, a `Reliability` on the generator module; the transmitter stops the beam when the
   generator is disabled by a failure, loaded or unloaded (`MicrowavePowerTransmitter.cs`).
 - Cryostat with Kerbalism (`FNPlugin/Storage/FNModuleCryostat.cs`): an empty tank, or one switched to another resource,
   no longer reports boiloff. Kerbalism's boiloff process is vessel-wide, so that boiloff drained the other, cooled tanks
@@ -260,6 +260,28 @@ commit `3b495342` (upstream master on 2026-10-31).
   power to initiate warp" sets the slider back to 100 %, so the drive charges again. Known effect: "Auto Hold Altitude"
   no longer holds — it moves the slider every frame and expected the charge to follow at once; now the charge changes
   over days and months.
+- Refinery chemistry checked against physics (the main project's todo/chem-tz.md, stage 2; changed config lines keep the
+  old value in a `// chem-tz 2.x, was …` comment):
+  - energies per ton (`GameConstants`, each readable from `WarpPluginSettings.cfg` through `PluginSettings`): Haber
+    process 2880 instead of 34200; partial methane oxidation 453, water gas shift 158, reverse water gas shift 1950 and
+    methane pyrolysis 5921.6 — their own values (they borrowed the electrolysis or the Haber energy);
+  - mass fractions by molar masses: aluminium electrolysis gives 0.529 aluminium and 0.471 oxygen of the alumina mass
+    (was 1 and 1.5), the Sabatier reactor is CO2 + 2 H2 => CH4 + O2, the peroxide process takes ammonia as NH3 (17.031,
+    was 35.04);
+  - borate and nitratine processing on four parts (KspiISRU, both ISRU processors, the hex Sabatier unit) and fluorite
+    processing on the three ISRU parts take 100 EC/s and run at twice the minimum free energy of the split (plus the
+    liquefaction of the liquid outputs on the hex unit), the large processor without its ×2 bonus;
+    kspiISRUFabricator's "Alumina" converter removed (its output AluminiumFuel is not a resource);
+  - atmospheric extraction (`AtmosphereProcessor`): the body's composition is looked up first in every frame it changes,
+    whether the tanks have room or not; the 19 shares are scaled to a sum of 1 when the body's table gives more; the
+    energy per ton of atmosphere is the sum of each share times the liquefaction price of its product (`GameConstants`
+    `liquefactionEnergyPerTon…`, others and an unknown atmosphere `atmosphereSeparationDefaultEnergyPerTon` 3240), not
+    the water electrolysis energy; in focus the atmosphere taken is what that energy and the atmosphere at hand allow,
+    from the build-in scoop first and the rest from IntakeAtm tanks (it was the whole scoop flow at any power); ammonia
+    comes out by its own density; an atmosphere without any of these products no longer throws every frame.
+- No free maintenance on EVA (the main project's todo/eng-tz.md, E6g; servicing these parts is left to the main
+  project's colony mod, not written yet): the "Replace Emitters" (beam generator wear), "Perform Maintenance" (telescope) and "Reload Ignitors" buttons
+  are hidden; reloading ignitors no longer goes on after its "vessel must be landed" message.
 
 ## Merged upstream after 1.29.6 and not released (included here)
 

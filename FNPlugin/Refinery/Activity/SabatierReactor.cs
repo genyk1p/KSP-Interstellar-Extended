@@ -18,10 +18,11 @@ namespace FNPlugin.Refinery.Activity
             EnergyPerTon = PluginSettings.Config.ElectrolysisEnergyPerTon;
         }
 
-        private const double CarbonDioxideMassByFraction = 44.01 / (44.01 + (8 * 1.008));
-        private const double HydrogenMassByFraction = (8 * 1.008) / (44.01 + (8 * 1.008));
-        private const double OxygenMassByFraction = 32.0 / 52.0;
-        private const double MethaneMassByFraction = 20.0 / 52.0;
+        // chem-tz 2.3 (XR6): CO2 + 2 H2 => CH4 + O2 by molar masses; was CO2 + 8 H and O2 : CH4 = 32 : 20
+        private const double CarbonDioxideMassByFraction = 44.01 / (44.01 + (4 * 1.008));
+        private const double HydrogenMassByFraction = (4 * 1.008) / (44.01 + (4 * 1.008));
+        private const double OxygenMassByFraction = 31.998 / (16.043 + 31.998);
+        private const double MethaneMassByFraction = 16.043 / (16.043 + 31.998);
 
         private double _fixedConsumptionRate;
 

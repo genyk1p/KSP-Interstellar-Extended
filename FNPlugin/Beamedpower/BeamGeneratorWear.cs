@@ -9,7 +9,8 @@ namespace FNPlugin.Beamedpower
     /// Wear of the beam emitter (fork addition). Real emitters lose output while they run: high power diode laser bars
     /// lose ~20 % of their output in 10 000-20 000 h of operation, and every 20 K hotter cuts their life roughly tenfold.
     /// Here the conversion efficiency drops with the hours run at full power (an hour at 30 % power counts as 0.3 h),
-    /// and the vessel's waste heat makes the hours count faster. An engineer on EVA replaces the emitters.
+    /// and the vessel's waste heat makes the hours count faster. An engineer on EVA replaced the emitters until E6g hid that
+    /// button (servicing: Homestead maintenance, E9a).
     ///
     /// Off unless ratedLifetimeHours > 0 (set per generator type by Patches/BeamGeneratorWear.cfg).
     /// Random failures are not modelled here: with Kerbalism, a Reliability module of type BeamGeneratorModule /
@@ -27,7 +28,7 @@ namespace FNPlugin.Beamedpower
         [KSPField] public double heatWearDoublings = 3;
         /// <summary>Life multiplier when Kerbalism's "high quality" is on for this module.</summary>
         [KSPField] public double qualityLifeMultiplier = 2;
-        /// <summary>Kerbal trait that can replace the emitters on EVA.</summary>
+        /// <summary>Kerbal trait that can replace the emitters on EVA (the button is hidden since E6g; ReplaceEmitters still checks it).</summary>
         [KSPField] public string repairTrait = "Engineer";
 
         [KSPField(isPersistant = true)] public double wearHours;
@@ -130,7 +131,8 @@ namespace FNPlugin.Beamedpower
 
         private static double Clamp01(double v) => v < 0 ? 0 : v > 1 ? 1 : v;
 
-        [KSPEvent(guiActive = false, guiActiveUnfocused = true, externalToEVAOnly = true, unfocusedRange = 4f, guiName = "#LOC_KSPIE_BeamGenerator_ReplaceEmitters")]
+        // eng-tz E6g (DP15): no free maintenance on EVA; servicing this part is left to Homestead maintenance (E9a, not written yet); the button is hidden
+        [KSPEvent(guiActive = false, guiActiveUnfocused = false, externalToEVAOnly = true, unfocusedRange = 4f, guiName = "#LOC_KSPIE_BeamGenerator_ReplaceEmitters")]
         public void ReplaceEmitters()
         {
             ProtoCrewMember kerbal = FlightGlobals.ActiveVessel != null && FlightGlobals.ActiveVessel.isEVA
@@ -153,7 +155,7 @@ namespace FNPlugin.Beamedpower
         {
             BaseEvent replace = Events[nameof(ReplaceEmitters)];
             if (replace != null)
-                replace.guiActiveUnfocused = WearEnabled && wearHours > 0;
+                replace.guiActiveUnfocused = false; // E6g; was WearEnabled && wearHours > 0
         }
     }
 }

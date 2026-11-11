@@ -22,7 +22,7 @@ namespace FNPlugin.Refinery.Activity
             ActivityName = "Methane Pyrolysis";
             Formula = "CH<size=7>4</size> => C + 2H<size=7>2</size>";
             PowerRequirements = PluginSettings.Config.BaseELCPowerConsumption;
-            EnergyPerTon = PluginSettings.Config.ElectrolysisEnergyPerTon;
+            EnergyPerTon = PluginSettings.Config.MethanePyrolysisEnergyPerTon; // chem-tz 2.1, was ElectrolysisEnergyPerTon
         }
 
         private const string CarbonResourceName = "Carbon";

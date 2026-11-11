@@ -16,7 +16,8 @@ namespace FNPlugin.Refinery.Activity
         {
             ActivityName = "Atmospheric Extraction";
             PowerRequirements = PluginSettings.Config.BaseELCPowerConsumption;
-            EnergyPerTon = PluginSettings.Config.ElectrolysisEnergyPerTon;
+            // chem-tz 2.7: until ApplyComposition knows the atmosphere; was the electrolysis energy
+            EnergyPerTon = PluginSettings.Config.AtmosphereSeparationDefaultEnergyPerTon;
         }
 
         // persistent
@@ -58,6 +59,10 @@ namespace FNPlugin.Refinery.Activity
         [KSPField] public float animSpeed = 0.1f;
 
         private float normalizedTime = -1;
+        // not persistent on purpose: EnergyPerTon is not saved (the constructor resets it to the default), so ApplyComposition
+        // must run once after every load even when the body has not changed — a processor that is a MODULE in the part cfg
+        // keeps lastBodyID; this also normalises shares saved before chem 2.7
+        private bool _compositionApplied;
         private double _fixedConsumptionRate;
         private double _consumptionStorageRatio;
         private double _intakeModifier;
@@ -307,6 +312,55 @@ namespace FNPlugin.Refinery.Activity
 
         public void ExtractAir(double rateMultiplier, double powerFraction, double productionModifier, bool allowOverflow, double fixedDeltaTime, bool offlineCollecting)
         {
+            // chem-tz 2.7 (1): the composition, and with it EnergyPerTon, comes first: the rate below divides by it. It used to
+            // be looked up after the rate and only while some tank had room
+            /* Now to get the actual percentages from AtmosphericResourceHandler Freethinker extended.
+             * Calls getAtmosphericResourceContent which calls getAtmosphericCompositionForBody which (if there's no definition, i.e. we're using a custom solar system
+             * with weird and fantastic new planets) in turn calls the new GenerateCompositionFromCelestialBody function Freethinker created, which creates a composition
+             * for the upper-level functions based on the planet's size and temperatures. So even though this is calling one method, it's actually going through two or three
+             *  total. Since we like CPUs and want to save them the hassle, let's close this off behind a cheap check.
+            */
+            if (FlightGlobals.currentMainBody.flightGlobalsIndex != lastBodyID) // did we change a SOI since last time? If yes, get new percentages. Should work the first time as well, since lastBodyID starts as -1, while bodies in the list start at 0
+            {
+                try
+                {
+                    Debug.Log("[KSPI]: looking up Atmosphere contents for " + FlightGlobals.currentMainBody.name);
+
+                    // persistent only when AtmosphereProcessor is a MODULE in the part cfg; the activity InterstellarRefinery makes
+                    // with new saves nothing and looks these up again after every load
+                    _ammoniaPercentage = AtmosphericResourceHandler.GetAtmosphericResourceContent(FlightGlobals.currentMainBody, _ammoniaResourceName);
+                    _argonPercentage = AtmosphericResourceHandler.GetAtmosphericResourceContent(FlightGlobals.currentMainBody, _argonResourceName);
+                    _chlorinePercentage = AtmosphericResourceHandler.GetAtmosphericResourceContent(FlightGlobals.currentMainBody, _chlorineResourceName);
+                    _monoxidePercentage = AtmosphericResourceHandler.GetAtmosphericResourceContent(FlightGlobals.currentMainBody, _monoxideResourceName);
+                    _dioxidePercentage = AtmosphericResourceHandler.GetAtmosphericResourceContent(FlightGlobals.currentMainBody, _dioxideResourceName);
+                    _helium3Percentage = AtmosphericResourceHandler.GetAtmosphericResourceContent(FlightGlobals.currentMainBody, _helium3ResourceName);
+                    _helium4Percentage = AtmosphericResourceHandler.GetAtmosphericResourceContent(FlightGlobals.currentMainBody, _helium4ResourceName);
+                    _hydrogenPercentage = AtmosphericResourceHandler.GetAtmosphericResourceContent(FlightGlobals.currentMainBody, _hydrogenResourceName);
+                    _methanePercentage = AtmosphericResourceHandler.GetAtmosphericResourceContent(FlightGlobals.currentMainBody, _methaneResourceName);
+                    _neonPercentage = AtmosphericResourceHandler.GetAtmosphericResourceContent(FlightGlobals.currentMainBody, _neonResourceName);
+                    _nitrogenPercentage = AtmosphericResourceHandler.GetAtmosphericResourceContent(FlightGlobals.currentMainBody, _nitrogenResourceName);
+                    _nitrogen15Percentage = AtmosphericResourceHandler.GetAtmosphericResourceContent(FlightGlobals.currentMainBody, _nitrogen15ResourceName);
+                    _oxygenPercentage = AtmosphericResourceHandler.GetAtmosphericResourceContent(FlightGlobals.currentMainBody, _oxygenResourceName);
+                    _waterPercentage = AtmosphericResourceHandler.GetAtmosphericResourceContent(FlightGlobals.currentMainBody, _waterResourceName);
+                    _heavywaterPercentage = AtmosphericResourceHandler.GetAtmosphericResourceContent(FlightGlobals.currentMainBody, _heavyWaterResourceName);
+                    _xenonPercentage = AtmosphericResourceHandler.GetAtmosphericResourceContent(FlightGlobals.currentMainBody, _xenonResourceName);
+                    _deuteriumPercentage = AtmosphericResourceHandler.GetAtmosphericResourceContent(FlightGlobals.currentMainBody, _deuteriumResourceName);
+                    _kryptonPercentage = AtmosphericResourceHandler.GetAtmosphericResourceContent(FlightGlobals.currentMainBody, _kryptonResourceName);
+                    _sodiumPercentage = AtmosphericResourceHandler.GetAtmosphericResourceContent(FlightGlobals.currentMainBody, _sodiumResourceName);
+
+                    ApplyComposition();
+                    lastBodyID = FlightGlobals.currentMainBody.flightGlobalsIndex; // reassign the id of current body to the lastBodyID variable, ie. remember this planet, so that we skip this check next time!
+                }
+                catch (Exception e)
+                {
+                    Debug.LogError("[KSPI]: ExtractAir getAtmosphericResourceContent Exception: " + e.Message);
+                    // chem-tz 2.7: some shares may already be the new body's — keep their sum and EnergyPerTon consistent
+                    ApplyComposition();
+                }
+            }
+            else if (!_compositionApplied)
+                ApplyComposition();
+
             _effectiveMaxPower = productionModifier * PowerRequirements;
             _current_power = _effectiveMaxPower * powerFraction;
             _current_rate = CurrentPower / EnergyPerTon;
@@ -398,45 +452,6 @@ namespace FNPlugin.Refinery.Activity
                 _spareRoomKryptonMass > 0 ||
                 _spareRoomSodiumMass > 0 ))
             {
-                /* Now to get the actual percentages from AtmosphericResourceHandler Freethinker extended.
-                 * Calls getAtmosphericResourceContent which calls getAtmosphericCompositionForBody which (if there's no definition, i.e. we're using a custom solar system
-                 * with weird and fantastic new planets) in turn calls the new GenerateCompositionFromCelestialBody function Freethinker created, which creates a composition
-                 * for the upper-level functions based on the planet's size and temperatures. So even though this is calling one method, it's actually going through two or three
-                 *  total. Since we like CPUs and want to save them the hassle, let's close this off behind a cheap check.
-                */
-                if (FlightGlobals.currentMainBody.flightGlobalsIndex != lastBodyID) // did we change a SOI since last time? If yes, get new percentages. Should work the first time as well, since lastBodyID starts as -1, while bodies in the list start at 0
-                    try
-                    {
-                        Debug.Log("[KSPI]: looking up Atmosphere contents for " + FlightGlobals.currentMainBody.name);
-
-                        // remember, all these are persistent. Once we get them, we won't need to calculate them again until we change SOI
-                        _ammoniaPercentage = AtmosphericResourceHandler.GetAtmosphericResourceContent(FlightGlobals.currentMainBody, _ammoniaResourceName);
-                        _argonPercentage = AtmosphericResourceHandler.GetAtmosphericResourceContent(FlightGlobals.currentMainBody, _argonResourceName);
-                        _chlorinePercentage = AtmosphericResourceHandler.GetAtmosphericResourceContent(FlightGlobals.currentMainBody, _chlorineResourceName);
-                        _monoxidePercentage = AtmosphericResourceHandler.GetAtmosphericResourceContent(FlightGlobals.currentMainBody, _monoxideResourceName);
-                        _dioxidePercentage = AtmosphericResourceHandler.GetAtmosphericResourceContent(FlightGlobals.currentMainBody, _dioxideResourceName);
-                        _helium3Percentage = AtmosphericResourceHandler.GetAtmosphericResourceContent(FlightGlobals.currentMainBody, _helium3ResourceName);
-                        _helium4Percentage = AtmosphericResourceHandler.GetAtmosphericResourceContent(FlightGlobals.currentMainBody, _helium4ResourceName);
-                        _hydrogenPercentage = AtmosphericResourceHandler.GetAtmosphericResourceContent(FlightGlobals.currentMainBody, _hydrogenResourceName);
-                        _methanePercentage = AtmosphericResourceHandler.GetAtmosphericResourceContent(FlightGlobals.currentMainBody, _methaneResourceName);
-                        _neonPercentage = AtmosphericResourceHandler.GetAtmosphericResourceContent(FlightGlobals.currentMainBody, _neonResourceName);
-                        _nitrogenPercentage = AtmosphericResourceHandler.GetAtmosphericResourceContent(FlightGlobals.currentMainBody, _nitrogenResourceName);
-                        _nitrogen15Percentage = AtmosphericResourceHandler.GetAtmosphericResourceContent(FlightGlobals.currentMainBody, _nitrogen15ResourceName);
-                        _oxygenPercentage = AtmosphericResourceHandler.GetAtmosphericResourceContent(FlightGlobals.currentMainBody, _oxygenResourceName);
-                        _waterPercentage = AtmosphericResourceHandler.GetAtmosphericResourceContent(FlightGlobals.currentMainBody, _waterResourceName);
-                        _heavywaterPercentage = AtmosphericResourceHandler.GetAtmosphericResourceContent(FlightGlobals.currentMainBody, _heavyWaterResourceName);
-                        _xenonPercentage = AtmosphericResourceHandler.GetAtmosphericResourceContent(FlightGlobals.currentMainBody, _xenonResourceName);
-                        _deuteriumPercentage = AtmosphericResourceHandler.GetAtmosphericResourceContent(FlightGlobals.currentMainBody, _deuteriumResourceName);
-                        _kryptonPercentage = AtmosphericResourceHandler.GetAtmosphericResourceContent(FlightGlobals.currentMainBody, _kryptonResourceName);
-                        _sodiumPercentage = AtmosphericResourceHandler.GetAtmosphericResourceContent(FlightGlobals.currentMainBody, _sodiumResourceName);
-
-                        lastBodyID = FlightGlobals.currentMainBody.flightGlobalsIndex; // reassign the id of current body to the lastBodyID variable, ie. remember this planet, so that we skip this check next time!
-                    }
-                    catch (Exception e)
-                    {
-                        Debug.LogError("[KSPI]: ExtractAir getAtmosphericResourceContent Exception: " + e.Message);
-                    }
-
                 if (offlineCollecting) // if we're collecting offline, we don't need to actually consume the resource, just provide the lines below with a number
                 {
                     _atmosphereConsumptionRate = Math.Min(_current_rate, buildInAirIntake + GetTotalAirScoopedPerSecond());
@@ -510,22 +525,23 @@ namespace FNPlugin.Refinery.Activity
                     /* finds a non-zero minimum of all the ratios (calculated above, as fixedMaxPossibleZZRate / fixedMaxZZRate). It needs to be non-zero
                     * so that the collecting works even when some of consitutents are absent from the local atmosphere (ie. when their definition is zero).
                     * Otherwise the consumptionStorageRatio would be zero and thus no atmosphere would be consumed. */
-                    _consumptionStorageRatio = new [] { ammRatio, arRatio, dioxRatio, he3Ratio, he4Ratio, hydroRatio, methRatio, monoxRatio, neonRatio, nitroRatio, nitro15Ratio, oxyRatio, waterRatio, heavywaterRatio, xenonRatio, deuteriumRatio, kryptonRatio, sodiumRatio }.Where(x => x > 0).Min();
+                    _consumptionStorageRatio = new [] { ammRatio, arRatio, dioxRatio, he3Ratio, he4Ratio, hydroRatio, methRatio, monoxRatio, neonRatio, nitroRatio, nitro15Ratio, oxyRatio, waterRatio, heavywaterRatio, xenonRatio, deuteriumRatio, kryptonRatio, sodiumRatio }.Where(x => x > 0).DefaultIfEmpty(0).Min(); // fork: 0 when none of these products is in this atmosphere (Min threw every frame)
 
-                    var maxAtmosphericConsumptionRate = _consumptionStorageRatio * _fixedConsumptionRate;
+                    // chem-tz 2.7 (3), KR5: consumption per second is what the power allows, capped by the atmosphere at hand (scoop
+                    // flow plus stored IntakeAtm, through atmosphereConsumptionRatio), taken from the build-in scoop first and the
+                    // rest from IntakeAtm tanks. Room in product tanks would cap it only with allowOverflow false; UpdateFrame always
+                    // passes true. It used to be the whole scoop flow whatever the power, plus from tanks the more the less power there was
+                    var capRate = _consumptionStorageRatio * _fixedConsumptionRate / fixedDeltaTime;
+                    _atmosphereConsumptionRate = Math.Min(buildInAirIntake, capRate);
 
-                    // calculate atmospheric consumption per second
-                    _atmosphereConsumptionRate = buildInAirIntake;
-
-                    // calculate missing atmospheric which can be extracted from air intakes
-                    var remainingConsumptionNeeded = Math.Max(0, buildInAirIntake - maxAtmosphericConsumptionRate);
-
-                    // add the consumed atmosphere total atmospheric consumption rate
-                    _atmosphereConsumptionRate += _resources.RequestResource(_atmosphereResourceName, remainingConsumptionNeeded / _atmosphere.density) / fixedDeltaTime * _atmosphere.density;
+                    var remainingConsumptionNeeded = capRate - _atmosphereConsumptionRate;
+                    if (remainingConsumptionNeeded > 0)
+                        _atmosphereConsumptionRate += _resources.RequestResource(_atmosphereResourceName, remainingConsumptionNeeded * fixedDeltaTime / _atmosphere.density) / fixedDeltaTime * _atmosphere.density;
                 }
 
                 // produce the resources
-                _ammoniaProductionRate = _ammoniaPercentage <= 0 ? 0 : -_resources.RequestResource(_ammoniaResourceName, -_atmosphereConsumptionRate * _ammoniaPercentage * fixedDeltaTime / _atmosphere.density, ResourceFlowMode.ALL_VESSEL) / fixedDeltaTime * _atmosphere.density;
+                // chem-tz 2.7 (4): ammonia by its own density (was the intake atmosphere's, 0.14 of the share came out)
+                _ammoniaProductionRate = _ammoniaPercentage <= 0 ? 0 : -_resources.RequestResource(_ammoniaResourceName, -_atmosphereConsumptionRate * _ammoniaPercentage * fixedDeltaTime / _ammonia.density, ResourceFlowMode.ALL_VESSEL) / fixedDeltaTime * _ammonia.density;
                 _argonProductionRate = _argonPercentage <= 0 ? 0 : -_resources.RequestResource(_argonResourceName, -_atmosphereConsumptionRate * _argonPercentage * fixedDeltaTime / _argon.density, ResourceFlowMode.ALL_VESSEL) / fixedDeltaTime * _argon.density;
                 _chlorineProductionRate = _chlorinePercentage <= 0 ? 0 : -_resources.RequestResource(_chlorineResourceName, -_atmosphereConsumptionRate * _chlorinePercentage * fixedDeltaTime / _chlorine.density, ResourceFlowMode.ALL_VESSEL) / fixedDeltaTime * _chlorine.density;
                 _dioxideProductionRate = _dioxidePercentage <= 0 ? 0 : -_resources.RequestResource(_dioxideResourceName, -_atmosphereConsumptionRate * _dioxidePercentage * fixedDeltaTime / _dioxide.density, ResourceFlowMode.ALL_VESSEL) / fixedDeltaTime * _dioxide.density;
@@ -569,6 +585,72 @@ namespace FNPlugin.Refinery.Activity
             }
         }
 
+
+        /// <summary>
+        /// chem-tz 2.7 (2), KR2, KR4: shares of the 19 products this extractor makes, scaled to a sum of 1 when the body's
+        /// table gives more (isotopes and water are listed on top of the main gases), and EnergyPerTon as the sum of each
+        /// share times the liquefaction price of its product, MJ per ton of atmosphere. Without known products — the default.
+        /// Called on every body change, and once per module life when the first frame is on the saved body: EnergyPerTon is not
+        /// saved, and shares saved before chem 2.7 get normalised.
+        /// </summary>
+        private void ApplyComposition()
+        {
+            var sum = _ammoniaPercentage + _argonPercentage + _chlorinePercentage + _dioxidePercentage + _helium3Percentage
+                + _helium4Percentage + _hydrogenPercentage + _methanePercentage + _monoxidePercentage + _neonPercentage
+                + _nitrogenPercentage + _nitrogen15Percentage + _oxygenPercentage + _waterPercentage + _heavywaterPercentage
+                + _xenonPercentage + _deuteriumPercentage + _kryptonPercentage + _sodiumPercentage;
+
+            if (sum > 1)
+            {
+                _ammoniaPercentage /= sum;
+                _argonPercentage /= sum;
+                _chlorinePercentage /= sum;
+                _dioxidePercentage /= sum;
+                _helium3Percentage /= sum;
+                _helium4Percentage /= sum;
+                _hydrogenPercentage /= sum;
+                _methanePercentage /= sum;
+                _monoxidePercentage /= sum;
+                _neonPercentage /= sum;
+                _nitrogenPercentage /= sum;
+                _nitrogen15Percentage /= sum;
+                _oxygenPercentage /= sum;
+                _waterPercentage /= sum;
+                _heavywaterPercentage /= sum;
+                _xenonPercentage /= sum;
+                _deuteriumPercentage /= sum;
+                _kryptonPercentage /= sum;
+                _sodiumPercentage /= sum;
+            }
+
+            var settings = PluginSettings.Config;
+            var other = settings.AtmosphereSeparationDefaultEnergyPerTon;
+
+            var energyPerTon =
+                _ammoniaPercentage * settings.LiquefactionEnergyPerTonAmmonia
+                + _argonPercentage * settings.LiquefactionEnergyPerTonArgon
+                + _chlorinePercentage * other
+                + _dioxidePercentage * settings.LiquefactionEnergyPerTonCarbonDioxide
+                + _helium3Percentage * other
+                + _helium4Percentage * settings.LiquefactionEnergyPerTonHelium
+                + _hydrogenPercentage * settings.LiquefactionEnergyPerTonHydrogen
+                + _methanePercentage * settings.LiquefactionEnergyPerTonMethane
+                + _monoxidePercentage * settings.LiquefactionEnergyPerTonCarbonMonoxide
+                + _neonPercentage * settings.LiquefactionEnergyPerTonNeon
+                + _nitrogenPercentage * settings.LiquefactionEnergyPerTonNitrogen
+                + _nitrogen15Percentage * other
+                + _oxygenPercentage * settings.LiquefactionEnergyPerTonOxygen
+                + _waterPercentage * other
+                + _heavywaterPercentage * other
+                + _xenonPercentage * settings.LiquefactionEnergyPerTonXenon
+                + _deuteriumPercentage * settings.LiquefactionEnergyPerTonDeuterium
+                + _kryptonPercentage * settings.LiquefactionEnergyPerTonKrypton
+                + _sodiumPercentage * other;
+
+            // a zero would divide the rate by zero in ExtractAir
+            EnergyPerTon = energyPerTon > 0 ? energyPerTon : other;
+            _compositionApplied = true;
+        }
 
         public override void UpdateGUI()
         {

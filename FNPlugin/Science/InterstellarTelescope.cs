@@ -50,7 +50,8 @@ namespace FNPlugin.Science
             telescopeIsEnabled = false;
         }
 
-        [KSPEvent(guiName = "#LOC_KSPIE_Telescope_PerformMaintenance", externalToEVAOnly = true, guiActiveUnfocused = true, unfocusedRange = 2.5f)]//Perform Maintenance
+        // eng-tz E6g (DP15): no free maintenance on EVA; servicing this part is left to Homestead maintenance (E9a, not written yet); the button is hidden
+        [KSPEvent(guiName = "#LOC_KSPIE_Telescope_PerformMaintenance", externalToEVAOnly = true, guiActiveUnfocused = false, unfocusedRange = 2.5f)]//Perform Maintenance
         public void MaintainTelescope()
         {
             lastMaintained = Planetarium.GetUniversalTime();
