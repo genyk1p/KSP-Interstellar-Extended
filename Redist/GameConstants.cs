@@ -34,6 +34,12 @@
         public const double rad_const_h = 1000;
         public const double atmospheric_non_precooled_limit = 740;
         public const double initial_alcubierre_megajoules_required = 100;
+        // energy of an Alcubierre charge per unit of exotic matter, × the 1000 MJ the drive counted before: charging needs this
+        // much more electricity, and a discharge (capped at chargePowerPeak, YaV10 B) and the maintenance decay during it are
+        // this much slower (AlcubierreDrive.WarpDriveCharging). The charge target, the warp field and the flight power stay.
+        // Decided YaV1 B ([nuc.mod_fix] alcubierre_charge_mult, todo/nuc-tz.md N5); 1 returns KSPIE's charging cost (the
+        // discharge cap stays, so a charge then leaves about as fast as KSPIE charged it)
+        public const double alcubierre_charge_energy_multiplier = 1e7;
         // highest antimatter (and positron) mass made per unit of electricity, as AntimatterGenerator efficiency:
         // kg = efficiency × MJ × 1e6 / (2 c²). Decided YaV3 A ([nuc.mod_fix] antimatter_eff_cap, todo/nuc-tz.md N2.7); 1 switches it off
         public const double antimatter_production_efficiency_cap = 8.32e-5;

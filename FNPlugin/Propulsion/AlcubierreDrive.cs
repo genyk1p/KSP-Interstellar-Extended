@@ -74,6 +74,12 @@ namespace FNPlugin.Propulsion
         public float spaceSafetyDistance = 30;
         [KSPField(groupName = Group, isPersistant = true, guiActive = true, guiActiveEditor = true, guiName = "#LOC_KSPIE_AlcubierreDrive_AntigravityPercentage"), UI_FloatRange(minValue = 0, maxValue = 200, stepIncrement = 2)]//Exotic Matter Percentage
         public float antigravityPercentage;
+        // highest charging power of the charge stored now, MW (todo/nuc-tz.md N5, YaV10 B): a charge above the target leaves at
+        // most at this rate, with or without power on board; saved, so a reloaded vessel discharges at the same rate. Reset
+        // to 0 when the charge is empty; also 0 for a charge made under InfiniteElectricity, from an older save or added by
+        // other means — then the discharge uses the larger of the flight power at light speed and the stable supply
+        [KSPField(isPersistant = true)]
+        public double chargePowerPeak;
         [KSPField(groupName = Group, guiActive = false, guiActiveEditor = false, guiName = "#LOC_KSPIE_AlcubierreDrive_warpdriveType")]
         public string warpdriveType = "Alcubierre Drive";
         [KSPField(groupName = Group, guiActive = false, guiActiveEditor = true, guiName = "#LOC_KSPIE_AlcubierreDrive_engineMass", guiFormat = "F3", guiUnits = " t")]
@@ -432,6 +438,9 @@ namespace FNPlugin.Propulsion
                     Debug.Log("[KSPI]: " + message);
                     ScreenMessages.PostScreenMessage(message, 5.0f, ScreenMessageStyle.UPPER_CENTER);
                     IsCharging = true;
+                    // ActivateWarpDrive set the target to 0: without this the window says "Charging" while the charge
+                    // slowly leaves (nuc-tz N5). 100 as StartCharging; a slider above 100 before the start is not kept
+                    antigravityPercentage = 100;
                     return;
                 }
             }
@@ -1409,6 +1418,12 @@ namespace FNPlugin.Propulsion
         {
             part.GetConnectedResourceTotals(_exoticResourceDefinition.id, out _currentExoticMatter, out _maxExoticMatter);
 
+            // not "== 0": coils sharing the exotic matter can keep a rounding remainder after a full discharge, and the old peak
+            // would carry into the next charge. 1e-9 units is about 10 MJ; while a charge starts below it the peak is re-set
+            // every frame from that frame's power, which is the same
+            if (_currentExoticMatter <= 1e-9)
+                chargePowerPeak = 0;
+
             vesselTotalMass = vessel.GetTotalMass();
             if (totalWarpPower != 0 && vesselTotalMass != 0)
             {
@@ -1447,6 +1462,11 @@ namespace FNPlugin.Propulsion
 
             _exoticMatterProduced = (1 - _exoticMatterMaintenanceRatio) * -_maxExoticMatter;
 
+            // multiplier on the energy per unit of exotic matter while charging or discharging (todo/nuc-tz.md N5, YaV1 B);
+            // outside that branch (in warp, after InitiateWarp has used the charge for the field, or idle) it stays 1, as in KSPIE
+            var chargeMultiplier = 1.0;
+            var discharging = false;
+
             if ((IsCharging || antigravityPercentage > 0 || _exoticMatterRatio > 0 ) && !IsEnabled)
             {
                 availablePower = CheatOptions.InfiniteElectricity
@@ -1461,11 +1481,22 @@ namespace FNPlugin.Propulsion
 
                 if (currentPowerRequired < 0)
                 {
+                    // charge above the target (charging stopped, warp start requested or aborted near a body, slider lowered,
+                    // vessel lighter): KSPIE dropped the excess in one frame; it now leaves at most at the highest charging
+                    // power (YaV10 B), and the maintenance decay already in _exoticMatterProduced is divided by the same
+                    // multiplier in the conversion below
+                    chargeMultiplier = GameConstants.alcubierre_charge_energy_multiplier;
+                    discharging = true;
+                    currentPowerRequired = Math.Max(currentPowerRequired * chargeMultiplier,
+                        -(chargePowerPeak > 0 ? chargePowerPeak : Math.Max(minPowerRequirementForLightSpeed, _stablePowerSupply)));
                     _exoticMatterProduced += currentPowerRequired;
                     chargePowerDraw = 0;
                 }
                 else
                 {
+                    chargeMultiplier = GameConstants.alcubierre_charge_energy_multiplier;
+                    currentPowerRequired *= chargeMultiplier;
+
                     _stablePowerSupply = GetAvailableStableSupply(ResourceSettings.Config.ElectricPowerInMegawatt);
 
                     chargePowerDraw = CheatOptions.InfiniteElectricity
@@ -1478,6 +1509,10 @@ namespace FNPlugin.Propulsion
                     _exoticMatterProduced = CheatOptions.InfiniteElectricity
                         ? chargePowerDraw
                         : ConsumeFnResourcePerSecond(overheatModifier * chargePowerDraw * effectiveResourceThrottling, ResourceSettings.Config.ElectricPowerInMegawatt);
+
+                    // the cheat charges in one frame: its power is no rate to discharge at
+                    if (!CheatOptions.InfiniteElectricity)
+                        chargePowerPeak = Math.Max(chargePowerPeak, _exoticMatterProduced);
 
                     if (!CheatOptions.InfinitePropellant && _stablePowerSupply < minPowerRequirementForLightSpeed)
                         _insufficientPowerTimeout--;
@@ -1499,10 +1534,17 @@ namespace FNPlugin.Propulsion
                     }
                 }
 
-                ProduceWasteheat(_exoticMatterProduced);
+                // a discharge gives no cooling
+                ProduceWasteheat(Math.Max(0, _exoticMatterProduced));
             }
 
-            var producedExoticMatter = Math.Min(_currentRequiredExoticMatter,  _exoticMatterProduced * 0.001 * TimeWarp.fixedDeltaTime / powerRequirementMultiplier);
+            var exoticMatterFromPower = _exoticMatterProduced * 0.001 * TimeWarp.fixedDeltaTime / powerRequirementMultiplier / chargeMultiplier;
+            // both negative while discharging: Max stops at the target. Chosen by the branch flag, not by the sign: outside the
+            // branch (warp, idle) _currentRequiredExoticMatter is left over from the last frame that ran it, and Min keeps
+            // KSPIE's behaviour there
+            var producedExoticMatter = discharging
+                ? Math.Max(_currentRequiredExoticMatter, exoticMatterFromPower)
+                : Math.Min(_currentRequiredExoticMatter, exoticMatterFromPower);
 
             part.RequestResource(ResourceSettings.Config.ExoticMatter, -producedExoticMatter);
         }

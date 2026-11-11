@@ -251,6 +251,15 @@ commit `3b495342` (upstream master on 2026-10-31).
 - `AntimatterGenerator` (antimatter factories and the science lab's antimatter): one divisor per research stage (stage 5
   also took the stage 0 divisor) and the efficiency capped at `GameConstants.antimatter_production_efficiency_cap`
   (8.32e-5; 1 switches the cap off). The background recipe of AntimatterFactory uses the same efficiency.
+- Alcubierre drive charging at the energy a warp jump is worth (the main project's todo/nuc-tz.md, stage N5):
+  `GameConstants.alcubierre_charge_energy_multiplier` (1e7; 1 switches it off) — a unit of exotic matter takes 1e7 times
+  more electricity to charge (`AlcubierreDrive.WarpDriveCharging`); the charge target, the warp field and the flight power
+  are unchanged. A charge above its target (charging stopped, warp start failed, slider lowered, vessel lighter) no longer
+  vanishes in one frame: it leaves at `chargePowerPeak`, the highest charging power of this charge (saved; the light-speed
+  flight power or the stable supply when it is 0), with or without power on board, and gives no cooling. "Not enough
+  power to initiate warp" sets the slider back to 100 %, so the drive charges again. Known effect: "Auto Hold Altitude"
+  no longer holds — it moves the slider every frame and expected the charge to follow at once; now the charge changes
+  over days and months.
 
 ## Merged upstream after 1.29.6 and not released (included here)
 
