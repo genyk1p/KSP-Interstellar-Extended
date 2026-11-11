@@ -107,12 +107,18 @@ namespace FNPlugin.Background
         {
             try
             {
-                if (!ready && loaded != null)
+                // no vessel yet: launching a craft saves its parts while the ship is built, before the vessel exists, and the
+                // writers read the vessel (the refinery's unreachable resources). Same as a module that has not run: keep
+                // what was loaded, else write nothing — the next save writes the values
+                var noVessel = module.vessel == null;
+                if ((!ready || noVessel) && loaded != null)
                 {
                     foreach (ConfigNode.Value value in loaded.values)
                         node.SetValue(value.name, value.value, true);
                     return;
                 }
+                if (noVessel)
+                    return;
                 node.SetValue(Version, CurrentVersion, true);
                 if (node.HasValue(SaveError)) node.RemoveValue(SaveError);
                 write(node);

@@ -299,6 +299,12 @@ commit `3b495342` (upstream master on 2026-10-31).
     the water electrolysis energy; in focus the atmosphere taken is what that energy and the atmosphere at hand allow,
     from the build-in scoop first and the rest from IntakeAtm tanks (it was the whole scoop flow at any power); ammonia
     comes out by its own density; an atmosphere without any of these products no longer throws every frame.
+- Small fixes (the main project's "tails", 2026-11-11): the singularity and other inertial confinement reactors no longer
+  throw a NullReferenceException every frame in the VAB (`LaserPowerRequirements` read the g-force of a vessel that does
+  not exist there); the background snapshot (`Background/BackgroundSnapshot.Save`) writes nothing while the part has no
+  vessel yet (a craft being built at launch) instead of logging "background values not saved … NullReferenceException"
+  for the refinery; the cyclotron's upgrades B and C show in the tech tree (`Upgrades.cfg` lacked a closing brace, so
+  they were nested in A).
 - No free maintenance on EVA (the main project's todo/eng-tz.md, E6g; servicing these parts is left to the main
   project's colony mod, not written yet): the "Replace Emitters" (beam generator wear), "Perform Maintenance" (telescope) and "Reload Ignitors" buttons
   are hidden; reloading ignitors no longer goes on after its "vessel must be landed" message.

@@ -140,7 +140,9 @@ namespace FNPlugin.Reactors
                         ? PowerRatio * NormalizedPowerRequirement
                         : NormalizedPowerRequirement;
 
-                if (geeForceMaintenancePowerMultiplier > 0)
+                // no vessel in the VAB: upstream threw a NullReferenceException here every frame; the editor shows the
+                // requirement without the g-force share
+                if (geeForceMaintenancePowerMultiplier > 0 && part.vessel != null)
                     currentLaserPowerRequirements += Math.Abs(currentLaserPowerRequirements * geeForceMaintenancePowerMultiplier * part.vessel.geeForce);
 
                 return currentLaserPowerRequirements * primaryInputMultiplier;
