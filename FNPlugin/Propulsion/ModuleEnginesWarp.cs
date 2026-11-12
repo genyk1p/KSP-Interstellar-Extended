@@ -345,6 +345,7 @@ namespace FNPlugin.Propulsion
                         massDelta = Math.Log(_totalMassVessel / remainingMass);
                         deltaV = _realIsp * PhysicsGlobals.GravitationalAcceleration * massDelta; // Delta V from burn
                         vessel.orbit.Perturb(deltaV * _engineThrustTransformUp, Planetarium.GetUniversalTime()); // Update vessel orbit
+                        RailsWear.Add(part, TimeWarp.fixedDeltaTime);   // Э4: the burn on rails wears the engine's failure node
 
                         if (fuelRatio < 0.999)
                         {

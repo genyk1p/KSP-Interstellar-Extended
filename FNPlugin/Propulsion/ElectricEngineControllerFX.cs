@@ -944,6 +944,9 @@ namespace FNPlugin.Propulsion
             if (!double.IsNaN(fuelRatio) && !double.IsInfinity(fuelRatio) && fuelRatio > 0)
             {
                 vessel.orbit.Perturb(deltaVv * fuelRatio, universalTime);
+                // Э4: the burn on rails wears the engine's failure node (not at zero thrust: infinite propellant gives ratio 1 then)
+                if (thrust > 0.0000005)
+                    RailsWear.Add(part, fixedDeltaTime);
             }
 
             if (thrust > 0.0000005 && fuelRatio < 0.999999 && _isFullyStarted)

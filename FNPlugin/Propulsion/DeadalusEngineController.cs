@@ -1074,6 +1074,9 @@ namespace FNPlugin.Propulsion
                     {
                         PersistentThrust(deltaTimeStep, _universalTime + step * deltaTimeStep, part.transform.up, vessel.totalMass);
                         CalculateTimeDilation();
+                        // Э4: broken in this step (its failure node) — no thrust for the rest of the frame
+                        if (!_curEngineT.enabled || !_curEngineT.getIgnitionState)
+                            break;
                     }
                 }
                 else
@@ -1175,6 +1178,10 @@ namespace FNPlugin.Propulsion
                 return;
 
             vessel.orbit.Perturb(deltaVv * fuelRatio, modifiedUniversalTime);
+            // Э4: the burn on rails wears the engine's failure node (not a step without thrust: power or heat cut it to 0,
+            // demandMass 0, CollectFuel(0) gives 1)
+            if (demandMass > 0)
+                RailsWear.Add(part, fixedDeltaTime);
         }
 
         private double CollectFuel(double mass)
