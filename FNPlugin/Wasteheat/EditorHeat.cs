@@ -8,6 +8,7 @@ using KSP.Localization;
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.Linq;
 
 namespace FNPlugin.Wasteheat
 {
@@ -16,9 +17,9 @@ namespace FNPlugin.Wasteheat
     /// (Background/Core: VesselSpec, SteadyStateSolver) — the same reactors, generators and radiators, so the editor
     /// heat window (VABThermalUI) shows the operating point the vessel settles at in flight and on rails warp. The
     /// values are those the modules write for the model when saved in flight (InterstellarReactor and FNGenerator
-    /// SaveBackgroundValues; FNRadiator.EditorSpec for a chosen place), every reactor taken as running. What the model
-    /// leaves out is listed in Result.NotCounted — fusion reactors are estimated without their plasma upkeep (the
-    /// background does not run them at all: their vessel stays on its own catch-up).
+    /// SaveBackgroundValues; FNRadiator.EditorSpec for a chosen place), every reactor taken as running — fusion reactors
+    /// fed by a generator with their plasma upkeep, MHD generators with their own hot bath (step Т6-0). What the model
+    /// leaves out is listed in Result.NotCounted.
     /// </summary>
     internal static class EditorHeat
     {
@@ -28,7 +29,7 @@ namespace FNPlugin.Wasteheat
             /// <summary>
             /// The radiators shed no more here: the heat bar reaches the overheat threshold, or they are already at
             /// their temperature limit (an atmosphere caps it) so a fuller bar sheds no more (or not even the minimum
-            /// power can be cooled).
+            /// power with the plasma upkeep can be cooled).
             /// </summary>
             Radiators,
             /// <summary>The generators make all they can at that temperature: reactors or generators at full power.</summary>
@@ -61,6 +62,8 @@ namespace FNPlugin.Wasteheat
             public double GeneratorEfficiency;
             /// <summary>The vessel's average radiator temperature at the operating point, as the generators see it.</summary>
             public double RadiatorTemperatureK;
+            /// <summary>Electricity the fusion reactors' plasma takes at the operating point, MW (made on top of State.ElectricMW).</summary>
+            public double PlasmaUpkeepMW;
             public readonly SortedSet<string> NotCounted = new SortedSet<string>();
         }
 
@@ -174,12 +177,8 @@ namespace FNPlugin.Wasteheat
                 foreach (var reactor in part.FindModulesImplementing<InterstellarReactor>())
                 {
                     // as InterstellarReactor.SaveBackgroundValues
-                    var momentary = reactor.geeForceModifier * reactor.overheatModifier;
-                    var thermal = momentary > 1e-6 ? reactor.MaximumThermalPower / momentary * (1 - reactor.lostThermalPowerRatio) : 0;
-                    var charged = momentary > 1e-6 ? reactor.MaximumChargedPower / momentary * (1 - reactor.lostChargedPowerRatio) : 0;
+                    reactor.BackgroundPowers(out var thermal, out var charged);
                     if (!(thermal + charged > 0)) continue;
-                    if (reactor.NeedsPlasmaUpkeep)
-                        result.NotCounted.Add(Localizer.Format("#LOC_KSPIE_EditorHeat_PlasmaUpkeep"));
 
                     reactorIndex[reactor] = spec.Reactors.Count;
                     spec.Reactors.Add(new ReactorSpec
@@ -189,7 +188,8 @@ namespace FNPlugin.Wasteheat
                         HotBathK = reactor.HotBathTemperature,
                         MinimumThrottle = Math.Max(reactor.MinimumThrottle, reactor.ForcedMinimumThrottleRatio),
                         ChargedProducesWasteHeat = reactor.chargedPowerProducesWasteheat,
-                        OverheatFill = reactor.hasOverheatEffects ? reactor.overheatThreshHold : 1
+                        OverheatFill = reactor.hasOverheatEffects ? reactor.overheatThreshHold : 1,
+                        Upkeep = reactor.BackgroundUpkeep()
                     });
                 }
 
@@ -224,24 +224,17 @@ namespace FNPlugin.Wasteheat
                         result.NotCounted.Add(Localizer.Format("#LOC_KSPIE_EditorHeat_GeneratorsOtherSource"));
                         continue;
                     }
-                    // MHD runs on plasma temperature, which the model does not have (the background leaves such a reactor alone too)
-                    if (generator.isMHD)
-                    {
-                        result.NotCounted.Add(Localizer.Format("#LOC_KSPIE_EditorHeat_Mhd"));
-                        continue;
-                    }
-
-                    // as FNGenerator.SaveBackgroundValues
+                    // as FNGenerator.SaveBackgroundValues (an MHD generator with its own hot bath, step Т6-0)
                     var chargedMode = generator.chargedParticleMode;
-                    var usage = chargedMode ? source.ChargedParticleEnergyEfficiency : source.ThermalEnergyEfficiency;
                     if (chargedMode) chargedGenerators.Add(index);
                     spec.Generators.Add(new GeneratorSpec
                     {
                         Reactor = index,
                         Mode = chargedMode ? GeneratorMode.Charged : GeneratorMode.Thermal,
                         MaxEfficiency = generator.MaxEfficiency,
-                        Share = generator.CapacityRatio * Math.Min(1, generator.PowerControlRatio) * usage,
-                        LimitedToMinimumThrottle = generator.isLimitedByMinThrottle
+                        Share = generator.BackgroundShare(),
+                        LimitedToMinimumThrottle = generator.isLimitedByMinThrottle,
+                        HotBathK = generator.BackgroundHotBath()
                     });
                 }
             }
@@ -267,8 +260,9 @@ namespace FNPlugin.Wasteheat
             // radiators near their temperature cap (an atmosphere: 1200 K at sea level) shed a few % more at most: that
             // is the radiator limit (in space a fuller bar sheds tens of times more)
             var fullerBarShedsMore = SteadyStateSolver.Radiated(spec, threshold) > 1.10 * SteadyStateSolver.Radiated(spec, max.WasteHeatFill);
+            // (the generators also make the fusion reactors' plasma upkeep: CapacityMW is what they make in all)
             result.MaxLimit = max.Overheated || max.HeatLimited || !fullerBarShedsMore ? Limit.Radiators
-                : max.ElectricMW >= 0.98 * max.CapacityMW ? Limit.Plant
+                : max.PlasmaUnsustained || max.ElectricMW + max.ReactorUpkeepMW.Sum() >= 0.98 * max.CapacityMW ? Limit.Plant
                 : Limit.Efficiency;
             result.RequestedElectricMW = Math.Max(0, Math.Min(1, load)) * result.SustainableMW;
             var state = result.State = SteadyStateSolver.Solve(spec, result.RequestedElectricMW);
@@ -288,6 +282,7 @@ namespace FNPlugin.Wasteheat
                 efficiency += state.GeneratorElectricMW[g] * state.GeneratorEfficiency[g];
             }
             result.GeneratorEfficiency = electric > 0 ? efficiency / electric : 0;
+            result.PlasmaUpkeepMW = state.ReactorUpkeepMW.Sum();
 
             result.RadiatorTemperatureK = SteadyStateSolver.VesselRadiatorTemperature(spec, state.WasteHeatFill);
             return result;

@@ -778,18 +778,48 @@ namespace FNPlugin.Powermanagement
             node.SetValue(Background.BackgroundSnapshot.GeneratorMarker, "True", true);
             node.SetValue(Background.BackgroundSnapshot.Active, (IsEnabled && source?.Part != null).ToString(), true);
             node.SetValue(Background.BackgroundSnapshot.ReactorPart, source?.Part != null ? source.Part.flightID.ToString() : "0", true);
-            // MHD generators run on plasma temperature, which the model does not have: their reactor stays on its own catch-up
             node.SetValue(Background.BackgroundSnapshot.Mhd, isMHD.ToString(), true);
+            // an MHD generator runs on the plasma temperature (step Т6-0): its own hot bath at the radiators' present
+            // temperature (constant but for a heat-throttling reactor's core; a plant saved while overheating gets a
+            // lower one — less power, never more)
+            // (0 when it could not be computed: the reader then leaves the reactor to its catch-up and says why)
+            if (isMHD)
+                node.SetValue(Background.BackgroundSnapshot.HotBathK, Background.BackgroundSnapshot.Number(BackgroundHotBath()), true);
             node.SetValue(Background.BackgroundSnapshot.Mode, chargedParticleMode ? "Charged" : "Thermal", true);
             node.SetValue(Background.BackgroundSnapshot.MaxEfficiency, Background.BackgroundSnapshot.Number(maxEfficiency), true);
-            // the reactor lets a generator use only part of its power (ThermalEnergyEfficiency / ChargedParticleEnergyEfficiency:
-            // 1 for fission, 0.01 for an antimatter reactor's thermal power), as RawGeneratorSourcePower does
-            var usage = source == null ? 0 : chargedParticleMode ? source.ChargedParticleEnergyEfficiency : source.ThermalEnergyEfficiency;
-            node.SetValue(Background.BackgroundSnapshot.Share, Background.BackgroundSnapshot.Number(CapacityRatio * Math.Min(1, PowerControlRatio) * usage), true);
+            node.SetValue(Background.BackgroundSnapshot.Share, Background.BackgroundSnapshot.Number(BackgroundShare()), true);
             // an engine's integrated generator only ever gets the reactor's minimum power
             node.SetValue(Background.BackgroundSnapshot.LimitedToMinimumThrottle, isLimitedByMinThrottle.ToString(), true);
             // a thermal generator also converts the charged power of a reactor that has no charged particle generator
             node.SetValue(Background.BackgroundSnapshot.UsesCharged, (!chargedParticleMode && source != null && !source.IsConnectedToChargedGenerator).ToString(), true);
+        }
+
+        /// <summary>
+        /// Fork: the share of its source's power the generator may draw, for the background model and the editor heat
+        /// window — CapacityRatio × min(1, PowerControlRatio) × the source's usage ratio for this kind of generator
+        /// (ChargedParticleEnergyEfficiency, PlasmaEnergyEfficiency for MHD, ThermalEnergyEfficiency: 1 for fission, 0.01
+        /// for an antimatter reactor's thermal power), as RawGeneratorSourcePower does.
+        /// </summary>
+        internal double BackgroundShare()
+        {
+            var source = _attachedPowerSource;
+            var usage = source == null ? 0
+                : chargedParticleMode ? source.ChargedParticleEnergyEfficiency
+                : isMHD ? source.PlasmaEnergyEfficiency
+                : source.ThermalEnergyEfficiency;
+            return CapacityRatio * Math.Min(1, PowerControlRatio) * usage;
+        }
+
+        /// <summary>
+        /// Fork (step Т6-0): an MHD generator's own hot bath, K (GetHotBathTemperature at the vessel's radiator temperature
+        /// in flight, at 0 K in the editor); 0 — not MHD, or no source.
+        /// </summary>
+        internal double BackgroundHotBath()
+        {
+            if (!isMHD || _attachedPowerSource == null) return 0;
+            var coldBath = HighLogic.LoadedSceneIsFlight && vessel != null ? FNRadiator.GetAverageRadiatorTemperatureForVessel(vessel) : 0;
+            var hotBath = GetHotBathTemperature(coldBath);
+            return double.IsNaN(hotBath) || double.IsInfinity(hotBath) || hotBath < 0 ? 0 : hotBath;
         }
 
         public double GetHotBathTemperature(double coldBathTemperature)

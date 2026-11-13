@@ -85,9 +85,25 @@ commit `3b495342` (upstream master on 2026-10-31).
   vessel is measured from the battery between steps (held at 98%). The model (`Background/Core`) references no KSP
   assembly and is tested by `Background.Tests` (`dotnet test`). A vessel gets it after one load with this version.
   A reactor is run by the model completely or not at all: reactors whose power also goes where the model does not
-  follow keep their own catch-up on load — fusion reactors (plasma upkeep power), reactors with an MHD generator or
-  no generator (engines), every reactor of a vessel with a beamed power transmitter saved before A3, and fuel modes run
-  by a Kerbalism process. The stock ModuleGenerator that FNGenerator switches on is switched off in the snapshot of a
+  follow keep their own catch-up on load — reactors with no generator (engines; a fusion reactor without a generator
+  also marks the vessel's power as not known completely: its plasma takes power the model does not bill), every reactor
+  of a vessel with a beamed power transmitter saved before A3, and fuel modes run by a Kerbalism process. Since step
+  Т6-0 (`todo/trials-tz.md` of the project) fusion reactors are modelled with their plasma upkeep (`Core.PlasmaUpkeep`:
+  tokamak max(full × ratio^1.5, 0.1 × full), inertial confinement full × ratio; the generators feed it before the
+  vessel, its waste heat share goes on the bar; a plant that cannot feed it stops: `bgPlasmaUnsustained`) and MHD
+  generators with their own hot bath (the plasma temperature, `GetHotBathTemperature`, written by the generator); a
+  fusion reactor or MHD generator saved by an older build keeps the catch-up until the vessel is loaded once. The plasma
+  is fed at the lowest operating point (the gross power is scanned upward: an upkeep that grows faster than the output
+  has several). The upkeep of a reactor with powerPriority 0 (all but the cyclotron) is taken off the stable supply that
+  factories and transmitters scale with, as KSPIE's high priority demand; with the infinite electricity cheat the plasma
+  takes no power but its waste heat share stays. A charged particle generator asks its reactor for 1.1 × its draw (KSPIE:
+  (2.1 − megajoule bar fill) ×, the bar full; the surplus is burnt and lost) — the reactor's ratio and fuel follow that,
+  also for fission reactors with such a generator. Every modelled reactor gets what it ran at in each step in its node
+  (`bgPowerRatio`, `bgThermalMWNow`, `bgChargedMWNow`, `bgUpkeepMWNow`, `bgPowerTime` = the step's time) — Homestead's
+  reactor trials read them; they are removed when a snapshot is read and when the plant is left to its catch-up, so only a
+  reactor the model runs has them. Not modelled for fusion: startup charging and the jump start, the secondary input
+  (ElectricCharge when megajoules run short), the lithium blanket's power factor (taken from the save; the blanket drains by
+  ~1e-4 units a day), gee force changes; the MHD hot bath is the one at the save. The stock ModuleGenerator that FNGenerator switches on is switched off in the snapshot of a
   modelled generator's part: Kerbalism's own background made its config output for free (2000 EC/s on the liquid
   metal reactor) on top of the reactor. Not modelled: convection in an atmosphere, radioactive decay of stored
   resources (FNRadioactiveDecay catches it up on load); a fuel or product kept inside the reactor (consumeGlobal /
@@ -119,7 +135,8 @@ commit `3b495342` (upstream master on 2026-10-31).
   the model can neither run nor bill (unknown activity, unreadable values, a transmitter whose beam generator is
   missing, a KSPIE module that takes megajoules and catches up on load but has no background model: the AI computer
   core, the science lab in antimatter mode, the solar wind collector) or has consumers and power the model does not
-  know completely (a running fusion reactor — also one saved by the A1 build —, an MHD generator, a receiver the model
+  know completely (a running fusion reactor saved before step Т6-0, an MHD generator saved before it, a fusion reactor
+  without a generator, a receiver the model
   does not run or whose bands it cannot read, a generator fed by an unknown source, a second reactor or thermal
   receiver on one part, a module whose values could not be written or read), and from the step a consumer throws on.
   Such a plant's stock ModuleGenerators are left as KSPIE saved them: Kerbalism's own background makes their EC while
@@ -189,7 +206,9 @@ commit `3b495342` (upstream master on 2026-10-31).
     generators at full power, or the efficiency (past it the radiators warm and the generators lose efficiency faster
     than the power grows: asked for more, the loaded plant slides to almost no electricity) —, and at the chosen load
     the electricity, efficiency, reactor power, heat bar and waste heat, a verdict, and what the model leaves out
-    (engines, beamed power, MHD, fusion plasma upkeep; convection in an atmosphere).
+    (engines, beamed power; convection in an atmosphere). Since step Т6-0 fusion reactors are estimated with their
+    plasma upkeep (a row of its own, and "the plasma fades" when the generators cannot feed it) and MHD generators with
+    their own hot bath.
   - cryostat window under the rule: "Spend" and "Boiloff" (what the tank would boil without cooling while cooled,
     what it boils while not) — the same words as CryoCooling's lines on CryoTanks tanks.
   - Russian strings for the radiator (there were none) and the new windows.

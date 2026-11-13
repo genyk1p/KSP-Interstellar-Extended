@@ -51,7 +51,8 @@ namespace FNPlugin.Background.Core
         /// KSPIE's stable supply on a loaded vessel is the generators' maximum at the radiators' current temperature, and
         /// the consumers that scale with it (ConsumerDemand.PlantSlider) ask for slider × it: the steady state is the
         /// capacity c at which the plant, with those consumers asking for slider × c, settles at a temperature where its
-        /// capacity is c. <paramref name="capacityAt"/>(c) = the generators' capacity at that operating point; it falls as
+        /// capacity is c. <paramref name="capacityAt"/>(c) = the generators' capacity at that operating point (less the
+        /// high priority plasma upkeep there: KSPIE's available stable supply); it falls as
         /// c grows (more power, hotter radiators), so the root of capacityAt(c) − c is found between 0 and
         /// <paramref name="maximum"/> (the coldest radiators) by regula falsi (Illinois), to a relative
         /// <paramref name="tolerance"/> or after <paramref name="iterations"/> calls.

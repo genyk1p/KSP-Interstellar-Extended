@@ -14,8 +14,9 @@ namespace FNPlugin.Background
     ///
     /// A reactor is either run by the model completely, or left completely to its own catch-up on load
     /// (InterstellarReactor.DoPersistentResourceUpdate): a reactor whose power also goes to something the model does
-    /// not run (an MHD generator, an engine, a beamed power transmitter saved before step A3) is left out, so that its
-    /// fuel is still billed on load. When the vessel's power is not known completely (<see cref="VesselReading.PowerIncomplete"/>)
+    /// not run (an engine, an MHD generator saved before step Т6-0, a beamed power transmitter saved before step A3) is
+    /// left out, so that its fuel is still billed on load. Since step Т6-0 (todo/trials-tz.md) fusion reactors are run
+    /// with their plasma upkeep (Core.PlasmaUpkeep) and MHD generators with their own hot bath. When the vessel's power is not known completely (<see cref="VesselReading.PowerIncomplete"/>)
     /// and it has KSPIE consumers, InterstellarBackgroundPower leaves the whole plant to its catch-up
     /// (<see cref="VesselReading.LeaveAllToCatchUp"/>).
     /// </summary>
@@ -32,7 +33,12 @@ namespace FNPlugin.Background
         public const string Active = "bgActive";
         /// <summary>Writing the module's values failed (the exception is the value): the model does not know what it does.</summary>
         public const string SaveError = "bgSaveError";
-        /// <summary>A reactor that runs but that the model cannot run (fusion plasma upkeep, no fuel mode): its power is unknown.</summary>
+        /// <summary>
+        /// A reactor that runs but that the model cannot run (no fuel mode; written by builds before step Т6-0 for every
+        /// running fusion reactor): its power is unknown. False on a running fusion reactor means this build CAN run it
+        /// (Homestead's trials, Т1: the licence is introduced); whether the background runs it now is told by the step
+        /// outputs below (they are there only while it does).
+        /// </summary>
         public const string PowerUnknown = "bgPowerUnknown";
 
         public const string ThermalMW = "bgThermalMW";
@@ -47,6 +53,28 @@ namespace FNPlugin.Background
         public const string Products = "bgProducts";
         public const string BreedingInputs = "bgBreedingInputs";
         public const string BreedingOutputs = "bgBreedingOutputs";
+
+        // a fusion reactor's plasma upkeep (Core.PlasmaUpkeep; none without bgUpkeepMW)
+        public const string UpkeepMW = "bgUpkeepMW";
+        public const string UpkeepExponent = "bgUpkeepExponent";
+        public const string UpkeepMinimumShare = "bgUpkeepMinimumShare";
+        public const string UpkeepMinimumRatio = "bgUpkeepMinimumRatio";
+        public const string UpkeepRatioCap = "bgUpkeepRatioCap";
+        public const string UpkeepWasteHeat = "bgUpkeepWasteHeat";
+        public const string UpkeepHighPriority = "bgUpkeepHighPriority";
+
+        // What the background step ran a modelled reactor at (written into the reactor's node every step, for Homestead's
+        // trials, Т6, and the MCP proto_vessel tool): power ratio of the step (fuel shortage included), thermal and charged
+        // MW, plasma upkeep MW, and the time of the step (= InterstellarBackgroundPower's bgLastTime of that step; compare
+        // it with the current time: Kerbalism steps an unloaded vessel every few real seconds). Only a reactor the model
+        // runs has them: they are removed from every reactor node when a snapshot is read and when the plant is left to
+        // its catch-up, and a loaded module's save does not carry them over (CopyBackgroundValues).
+        public const string PowerRatioNow = "bgPowerRatio";
+        public const string ThermalMWNow = "bgThermalMWNow";
+        public const string ChargedMWNow = "bgChargedMWNow";
+        public const string UpkeepMWNow = "bgUpkeepMWNow";
+        public const string PowerTime = "bgPowerTime";
+        private static readonly HashSet<string> StepOutputs = new HashSet<string> { PowerRatioNow, ThermalMWNow, ChargedMWNow, UpkeepMWNow, PowerTime };
 
         public const string ReactorPart = "bgReactorPart";
         public const string Mode = "bgMode";
@@ -73,6 +101,15 @@ namespace FNPlugin.Background
 
         public static string Number(double value) => value.ToString("R", CultureInfo.InvariantCulture);
 
+        /// <summary>Removes the step outputs (bgPowerRatio…) from a reactor node: the model does not run it (now).</summary>
+        public static void ClearStepOutputs(ConfigNode node)
+        {
+            if (node == null) return;
+            foreach (var key in StepOutputs)
+                if (node.HasValue(key))
+                    node.RemoveValue(key);
+        }
+
         /// <summary>"Resource=unitsPerMJ;Resource=unitsPerMJ" (resource names contain no '=' or ';').</summary>
         public static string FlowList(IEnumerable<KeyValuePair<string, double>> flows)
         {
@@ -93,7 +130,7 @@ namespace FNPlugin.Background
             if (node == null || !node.HasValue(Version)) return null;
             var copy = new ConfigNode();
             foreach (ConfigNode.Value value in node.values)
-                if (value.name.StartsWith("bg", StringComparison.Ordinal))
+                if (value.name.StartsWith("bg", StringComparison.Ordinal) && !StepOutputs.Contains(value.name))
                     copy.AddValue(value.name, value.value);
             return copy;
         }
@@ -157,7 +194,9 @@ namespace FNPlugin.Background
             public readonly List<string> Excluded = new List<string>();
             /// <summary>
             /// The vessel may get electric power the model does not run: a reactor with a generator left to its catch-up
-            /// (MHD, Kerbalism process), a reactor that runs but cannot be modelled (fusion), a beamed power receiver the
+            /// (an MHD generator saved before step Т6-0, a Kerbalism process), a reactor that runs but cannot be modelled
+            /// (no fuel mode; a fusion reactor saved before step Т6-0), a fusion reactor without a generator (its plasma
+            /// takes power the model does not bill), an unreadable plasma upkeep, a beamed power receiver the
             /// model does not run (solar thermal, slave or master, saved before step A3), a generator fed by an unknown
             /// source, or a module whose values could not be written or read. With KSPIE consumers on board,
             /// InterstellarBackgroundPower then leaves the whole plant to its catch-up (consumers included).
@@ -180,6 +219,8 @@ namespace FNPlugin.Background
             {
                 foreach (var part in ReactorParts)
                     Excluded.Add(part.partName + ": " + reason);
+                foreach (var node in ReactorNodes)
+                    ClearStepOutputs(node);
                 Spec.Reactors.Clear();
                 Spec.Generators.Clear();
                 ReactorNodes.Clear();
@@ -282,6 +323,9 @@ namespace FNPlugin.Background
                     var node = module.moduleValues;
                     if (node == null) continue;
                     var where = part.partName + "/" + module.moduleName;
+                    // a new reading: only the reactors the model runs from now on get step outputs again
+                    if (node.HasValue(ReactorMarker))
+                        ClearStepOutputs(node);
 
                     // an active transmitter the model does not run yet (saved before step A3: no transmitter
                     // values) still takes power the model would not bill: its vessel's reactors keep their catch-up
@@ -305,7 +349,7 @@ namespace FNPlugin.Background
                     {
                         if (node.HasValue(ReactorMarker) && GetBool(node, PowerUnknown))
                         {
-                            reading.Excluded.Add(part.partName + ": runs, but the model cannot run it (fusion plasma upkeep or no fuel mode)");
+                            reading.Excluded.Add(part.partName + ": runs, but the model cannot run it (no fuel mode; a fusion reactor saved before step Т6-0: load the vessel once)");
                             reading.PowerIncomplete = true;
                         }
                         else if (node.HasValue(ReactorMarker) && !node.HasValue(PowerUnknown) && GetBool(node, "IsEnabled"))
@@ -402,6 +446,26 @@ namespace FNPlugin.Background
                         spec.Products.AddRange(ParseFlowList(node.GetValue(Products), where, reading.Problems));
                         spec.BreedingInputs.AddRange(ParseFlowList(node.GetValue(BreedingInputs), where, reading.Problems));
                         spec.BreedingOutputs.AddRange(ParseFlowList(node.GetValue(BreedingOutputs), where, reading.Problems));
+                        if (node.HasValue(UpkeepMW))
+                        {
+                            if (!TryGet(node, UpkeepMW, out var upkeep) || upkeep < 0)
+                            {
+                                // without its upkeep the model would give the vessel power that feeds the plasma
+                                reading.Problems.Add(where + ": missing or unreadable plasma upkeep");
+                                reading.PowerIncomplete = true;
+                                continue;
+                            }
+                            spec.Upkeep = new PlasmaUpkeep
+                            {
+                                FullMW = upkeep,
+                                Exponent = Get(node, UpkeepExponent, 1),
+                                MinimumShare = Get(node, UpkeepMinimumShare, 0),
+                                MinimumRatio = Get(node, UpkeepMinimumRatio, 0),
+                                RatioCap = Get(node, UpkeepRatioCap, 1),
+                                WasteHeatShare = Get(node, UpkeepWasteHeat, 0),
+                                HighPriority = !bool.TryParse(node.GetValue(UpkeepHighPriority), out var highPriority) || highPriority
+                            };
+                        }
 
                         var entry = new ReactorEntry
                         {
@@ -425,7 +489,8 @@ namespace FNPlugin.Background
                 }
             }
 
-            // Generators: which reactor feeds which; MHD generators (not modelled) leave their reactor to the catch-up.
+            // Generators: which reactor feeds which; an MHD generator saved before step Т6-0 (no hot bath of its own) leaves
+            // its reactor to the catch-up.
             var generatorSpecs = new List<KeyValuePair<ReactorEntry, GeneratorSpec>>();
             var generatorParts = new Dictionary<GeneratorSpec, ProtoPartSnapshot>();
             foreach (var pair in generators)
@@ -443,9 +508,12 @@ namespace FNPlugin.Background
                     }
                     continue;
                 }
-                if (GetBool(node, Mhd))
+                var mhdHotBath = 0.0;
+                if (GetBool(node, Mhd) && (!TryGet(node, HotBathK, out mhdHotBath) || !(mhdHotBath > 0)))
                 {
-                    reactor.Exclusion = reactor.Exclusion ?? "an MHD generator";
+                    reactor.Exclusion = reactor.Exclusion ?? (node.HasValue(HotBathK)
+                        ? "an MHD generator whose plasma temperature could not be read"
+                        : "an MHD generator saved before step Т6-0 (load the vessel once)");
                     reactor.HasGenerator = true; // its power reaches the vessel: PowerIncomplete
                     continue;
                 }
@@ -462,7 +530,8 @@ namespace FNPlugin.Background
                     MaxEfficiency = efficiency,
                     Share = Get(node, Share, 1),
                     UsesChargedPower = GetBool(node, UsesCharged),
-                    LimitedToMinimumThrottle = GetBool(node, LimitedToMinimumThrottle)
+                    LimitedToMinimumThrottle = GetBool(node, LimitedToMinimumThrottle),
+                    HotBathK = mhdHotBath
                 };
                 generatorSpecs.Add(new KeyValuePair<ReactorEntry, GeneratorSpec>(reactor, generatorSpec));
                 generatorParts[generatorSpec] = pair.Value;
@@ -483,12 +552,15 @@ namespace FNPlugin.Background
                         continue;
                     }
                 }
+                var upkeep = reactor.Spec.Upkeep != null && reactor.Spec.Upkeep.FullMW > 0;
                 var exclusion = transmitting ? "a beamed power transmitter is on without background values (load the vessel once)"
-                    : reactor.Exclusion ?? (reactor.HasGenerator ? null : "no generator (its power goes elsewhere, e.g. an engine)");
+                    : reactor.Exclusion ?? (reactor.HasGenerator ? null
+                        : upkeep ? "a fusion reactor without a generator (its plasma upkeep takes power the model does not bill)"
+                        : "no generator (its power goes elsewhere, e.g. an engine)");
                 if (exclusion != null)
                 {
                     reading.Excluded.Add(reactor.Part.partName + ": " + exclusion);
-                    if (reactor.HasGenerator || transmitting)
+                    if (reactor.HasGenerator || transmitting || upkeep)
                         reading.PowerIncomplete = true;
                     continue;
                 }

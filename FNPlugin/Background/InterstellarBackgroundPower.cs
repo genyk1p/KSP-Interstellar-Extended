@@ -160,6 +160,7 @@ namespace FNPlugin.Background
             }
             var demands = consumers.Select(c => c.Demand).ToList();
             var freePower = CheatOptions.InfiniteElectricity;
+            spec.FreeElectricity = freePower; // the plasma takes no electricity with the cheat (its heat stays), as on a loaded vessel
 
             available.TryGetValue(ElectricCharge, out var electricAmount);
             reading.Capacity.TryGetValue(ElectricCharge, out var electricCapacity);
@@ -214,8 +215,13 @@ namespace FNPlugin.Background
                     for (var r = 0; r < reactorCount; r++)
                         megajoules[r] = SteadyStateSolver.ReactorMegajoulesPerSecond(spec, state, r);
                     limitingFuel = FuelScale(reading, available, megajoules, elapsed, reactorScale);
+                    // each generator makes its output for its reactor's share of the step; each plasma takes its upkeep for
+                    // its own reactor's share (a fusion reactor short of fuel needs no upkeep, one with fuel still does
+                    // when the reactor beside it runs out)
+                    var grossMW = 0.0;
                     for (var g = 0; g < spec.Generators.Count; g++)
-                        electricMW += state.GeneratorElectricMW[g] * reactorScale[spec.Generators[g].Reactor];
+                        grossMW += state.GeneratorGrossMW[g] * reactorScale[spec.Generators[g].Reactor];
+                    electricMW = Math.Max(0, grossMW - UpkeepMW(state, reactorScale));
                     context.WasteHeatFill = state.WasteHeatFill;
                     ReactorRates(reading, rates, available, megajoules, reactorScale, elapsed, out breedingScale);
                 }
@@ -289,7 +295,8 @@ namespace FNPlugin.Background
 
             // --- conditions worth a line in KSP.log, once per change
             var condition = reactorCount == 0 ? ""
-                : state.Overheated ? "overheated: the radiators cannot cool even the minimum power (thermal receivers: what is asked); the model stops the plant (in the game it runs hot and radiators that can radiate explode)"
+                : state.Overheated ? "overheated: the radiators cannot cool even the minimum power with the plasma upkeep (thermal receivers: what is asked); the model stops the plant (in the game it runs hot and radiators that can radiate explode)"
+                : state.PlasmaUnsustained ? "plasma not sustained: the generators cannot feed the fusion reactors' plasma upkeep; the model stops the plant (in the game the plasma fades)"
                 : limitingFuel != null && scale < 1 ? "out of " + limitingFuel
                 : state.HeatLimited ? "radiators limit the power" : "";
             if (condition != run.LastCondition)
@@ -313,6 +320,8 @@ namespace FNPlugin.Background
                 info.SetValue("bgWasteHeatFill", BackgroundSnapshot.Number(state.WasteHeatFill), true);
                 info.SetValue("bgHeatLimited", state.HeatLimited.ToString(), true);
                 info.SetValue("bgOverheated", state.Overheated.ToString(), true);
+                info.SetValue("bgPlasmaUnsustained", state.PlasmaUnsustained.ToString(), true);
+                info.SetValue("bgPlasmaUpkeepMW", BackgroundSnapshot.Number(UpkeepMW(state, reactorScale)), true);
                 info.SetValue("bgFuelScale", BackgroundSnapshot.Number(scale), true);
                 info.SetValue("bgBreedingScale", BackgroundSnapshot.Number(breedingScale), true);
             }
@@ -335,9 +344,20 @@ namespace FNPlugin.Background
                 stock.SetValue("generatorIsActive", "False", true);
 
             // the reactors and the consumers that ran were run for this time: their own catch-up on load must start
-            // from now (a thermal receiver's pseudo-reactor has no node; billed-only consumers keep theirs)
-            foreach (var node in reading.ReactorNodes)
-                node?.SetValue(BackgroundSnapshot.ReactorLastActiveTime, nowText, true);
+            // from now (a thermal receiver's pseudo-reactor has no node; billed-only consumers keep theirs). Each reactor
+            // also gets what it ran at in this step (Homestead's trials, Т6; BackgroundSnapshot.PowerRatioNow).
+            for (var r = 0; r < reading.ReactorNodes.Count; r++)
+            {
+                var node = reading.ReactorNodes[r];
+                if (node == null) continue;
+                node.SetValue(BackgroundSnapshot.ReactorLastActiveTime, nowText, true);
+                var ratio = state.ReactorPowerRatio[r] * reactorScale[r];
+                node.SetValue(BackgroundSnapshot.PowerRatioNow, BackgroundSnapshot.Number(ratio), true);
+                node.SetValue(BackgroundSnapshot.ThermalMWNow, BackgroundSnapshot.Number(ratio * spec.Reactors[r].ThermalMW), true);
+                node.SetValue(BackgroundSnapshot.ChargedMWNow, BackgroundSnapshot.Number(ratio * spec.Reactors[r].ChargedMW), true);
+                node.SetValue(BackgroundSnapshot.UpkeepMWNow, BackgroundSnapshot.Number(state.ReactorUpkeepMW[r] * reactorScale[r]), true);
+                node.SetValue(BackgroundSnapshot.PowerTime, nowText, true);
+            }
             foreach (var consumer in ran)
                 consumer.Commit(context, nowText);
             foreach (var pair in billed)
@@ -355,7 +375,7 @@ namespace FNPlugin.Background
         /// <summary>
         /// Caps the demand of the consumers that ask for slider × min(capacity, stable supply) (ConsumerDemand.PlantSlider).
         /// KSPIE's stable supply = the generators' maximum at the radiators' current temperature + the electric receivers,
-        /// less the battery charge. Without reactors it is the receivers' alone; with a slider below 1 the generators' part
+        /// less the battery charge and the plasma upkeep of fusion reactors with powerPriority 0. Without reactors it is the receivers' alone; with a slider below 1 the generators' part
         /// depends on what those consumers draw (StepPlan.StableSupply finds the steady state, a few solver runs); at
         /// slider 1 the cap would change nothing the plant can deliver, so it is skipped.
         /// </summary>
@@ -381,7 +401,15 @@ namespace FNPlugin.Background
                 Restore();
                 PowerAllocation.CapByPlant(demands, generators + other);
                 var trial = StepPlan.Make(electricChargeMW, demands, receiverElectricMW, receiverHeatMW, false);
-                return SteadyStateSolver.Solve(spec, trial.ReactorRequestMW, trial.ReactorExtraHeat).CapacityMW;
+                var state = SteadyStateSolver.Solve(spec, trial.ReactorRequestMW, trial.ReactorExtraHeat);
+                // the plasma upkeep of a fusion reactor with powerPriority 0 (all but the cyclotron) is a high priority
+                // demand: KSPIE's available stable supply (StableResourceSupply − ResourceDemandHighPriority) is less by it
+                // (step Т6-0, t60_tokf: the factory at 10 % asked for 42.34 MW = 0.1 × (427.5 − 4.09))
+                var highPriority = 0.0;
+                for (var r = 0; r < spec.Reactors.Count; r++)
+                    if (spec.Reactors[r].Upkeep != null && spec.Reactors[r].Upkeep.HighPriority)
+                        highPriority += state.ReactorUpkeepMW[r];
+                return Math.Max(0, state.CapacityMW - highPriority);
             }
             var stable = StepPlan.StableSupply(CapacityAt, SteadyStateSolver.MaximumElectricMW(spec));
             Restore();
@@ -507,6 +535,15 @@ namespace FNPlugin.Background
                 Add(rates, need.Key, -need.Value * breedingScale);
             foreach (var made in breedingMade)
                 Add(rates, made.Key, made.Value * breedingScale);
+        }
+
+        /// <summary>The plasma upkeep the generators fed in this step, MW (a reactor short of fuel runs, and needs it, for its share of the step).</summary>
+        private static double UpkeepMW(SteadyState state, double[] reactorScale)
+        {
+            var total = 0.0;
+            for (var r = 0; r < state.ReactorUpkeepMW.Length; r++)
+                total += state.ReactorUpkeepMW[r] * reactorScale[r];
+            return total;
         }
 
         private static double OwnAmount(ProtoPartSnapshot part, string resource) =>

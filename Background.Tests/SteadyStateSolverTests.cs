@@ -175,8 +175,9 @@ namespace Background.Tests
 
             Assert.That(state.ElectricMW, Is.EqualTo(400).Within(1e-9));
             Assert.That(state.GeneratorEfficiency[0], Is.EqualTo(0.8));
-            // charged drawn 500 MW → ρ = 500/900; the thermal part runs at the same ratio and is all waste
-            var ratio = 500.0 / 900;
+            // charged drawn 500 MW, asked for 1.1 × 500 → ρ = 550/900; the thermal part runs at the same ratio and is
+            // all waste (the surplus charged power is lost, ChargedProducesWasteHeat is off)
+            var ratio = SteadyStateSolver.ChargedRequestFactor * 500.0 / 900;
             Assert.That(state.ReactorPowerRatio[0], Is.EqualTo(ratio).Within(1e-9));
             Assert.That(state.WasteHeatMW, Is.EqualTo(500 * 0.2 + ratio * 100).Within(1e-6));
             AssertHeatBalance(spec, state);

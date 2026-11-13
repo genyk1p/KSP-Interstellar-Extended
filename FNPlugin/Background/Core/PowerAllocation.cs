@@ -68,7 +68,8 @@ namespace FNPlugin.Background.Core
         /// <summary>
         /// Caps the demand of the consumers that scale with the plant (<see cref="ConsumerDemand.PlantSlider"/> ≥ 0) at
         /// slider × <paramref name="stableSupplyMW"/>: the most the vessel's generators and electric receivers can give,
-        /// less the battery charge (KSPIE: StableResourceSupply − ResourceDemandHighPriority).
+        /// less the battery charge and the plasma upkeep of fusion reactors with powerPriority 0 (KSPIE: StableResourceSupply
+        /// − ResourceDemandHighPriority).
         /// </summary>
         public static void CapByPlant(IList<ConsumerDemand> consumers, double stableSupplyMW)
         {

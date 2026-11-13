@@ -123,7 +123,7 @@ namespace FNPlugin.Wasteheat
             else
                 Results(result);
 
-            // also without a plant: it says why there is nothing to estimate (MHD only, a beamed power source...)
+            // also without a plant: it says why there is nothing to estimate (a beamed power source, generators off...)
             if (result != null && result.NotCounted.Count > 0)
             {
                 GUILayout.Space(4);
@@ -200,6 +200,8 @@ namespace FNPlugin.Wasteheat
             Row(Localizer.Format("#LOC_KSPIE_EditorHeat_Efficiency"),
                 Localizer.Format("#LOC_KSPIE_EditorHeat_EfficiencyValue", (result.GeneratorEfficiency * 100).ToString("F0"), result.RadiatorTemperatureK.ToString("F0")), _right);
             Row(Localizer.Format("#LOC_KSPIE_EditorHeat_Reactors"), (result.ReactorPowerRatio * 100).ToString("F0") + " %", _right);
+            if (result.PlasmaUpkeepMW > 0)
+                Row(Localizer.Format("#LOC_KSPIE_EditorHeat_PlasmaUpkeep"), Power(result.PlasmaUpkeepMW), _right);
             Row(Localizer.Format("#LOC_KSPIE_EditorHeat_Bar"), (fill * 100).ToString("F0") + " %", fill >= 0.95 ? _red : fill >= 0.9 ? _yellow : _right);
             Row(Localizer.Format("#LOC_KSPIE_EditorHeat_WasteHeat"), Power(state.WasteHeatMW), _right);
 
@@ -209,6 +211,11 @@ namespace FNPlugin.Wasteheat
             if (state.Overheated)
             {
                 verdict = Localizer.Format("#LOC_KSPIE_EditorHeat_Overheated");
+                style = _red;
+            }
+            else if (state.PlasmaUnsustained)
+            {
+                verdict = Localizer.Format("#LOC_KSPIE_EditorHeat_PlasmaUnsustained");
                 style = _red;
             }
             else if (state.HeatLimited)

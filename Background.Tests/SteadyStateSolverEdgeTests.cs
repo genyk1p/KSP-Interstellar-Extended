@@ -223,7 +223,8 @@ namespace Background.Tests
 
             var thermalDrawn = state.GeneratorElectricMW[0] / state.GeneratorEfficiency[0];
             var chargedDrawn = state.GeneratorElectricMW[1] / state.GeneratorEfficiency[1];
-            Assert.That(state.ReactorPowerRatio[0], Is.EqualTo(Math.Max(thermalDrawn / 300, chargedDrawn / 700)).Within(1e-9));
+            // the charged particle generator asks for ChargedRequestFactor × its draw
+            Assert.That(state.ReactorPowerRatio[0], Is.EqualTo(Math.Max(thermalDrawn / 300, SteadyStateSolver.ChargedRequestFactor * chargedDrawn / 700)).Within(1e-9));
             Assert.That(SteadyStateSolver.ResourceRates(spec, state)["Fuel"], Is.EqualTo(-state.ReactorPowerRatio[0] * 1000 * 1e-9).Within(1e-18));
         }
 

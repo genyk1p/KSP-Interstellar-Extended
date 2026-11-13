@@ -15,11 +15,16 @@ namespace FNPlugin.Background.Core
     ///                         KSPIE stops a generator below a ratio of 0.01 — the model lets η go to 0 smoothly instead,
     ///                         so that the minimum power's heat does not jump away)
     /// - reactor               thermal and charged power both run at the same ratio ρ; fuel is burnt for
-    ///                         ρ × (thermal + charged) even if nothing uses the charged part (InterstellarReactor)
+    ///                         ρ × (thermal + charged) even if nothing uses the charged part (InterstellarReactor); a
+    ///                         charged particle generator asks for ChargedRequestFactor × its demand (the surplus is lost)
     /// - minimum throttle      a reactor runs at least at MinimumThrottle only if it has a generator: the generators
     ///                         draw the reactor's minimum power between them and convert it (FNGenerator.OnPostResourceSuppliable);
     ///                         electricity nobody needs is lost, the converted part is not waste heat
+    /// - MHD generator         a thermal generator whose hot bath is its own (GeneratorSpec.HotBathK: the plasma temperature)
+    /// - plasma upkeep         a fusion reactor's plasma takes U(ρ) of electricity (PlasmaUpkeep) before the vessel gets any:
+    ///                         the generators make E + ΣU at the ratios that this gross power sets (step Т6-0)
     /// - waste heat            ρ·Thermal (+ ρ·Charged if ChargedProducesWasteHeat) − thermal drawn × η + charged drawn × (1 − η)
+    ///                         + the plasma's waste heat share of its upkeep
     /// Waste heat produced also grows with f (η falls), so radiated − produced can have two roots: the lower one is
     /// where the loaded plant settles (it heats up from cold); above the upper one it runs away to the overheat
     /// threshold. The search therefore scans f upward and takes the first crossing.
@@ -34,6 +39,18 @@ namespace FNPlugin.Background.Core
         private const int Grid = 32;
         private const int Iterations = 60;
 
+        /// <summary>
+        /// A charged particle generator asks its reactor for (2.1 − megajoule bar fill) × what it draws
+        /// (FNGenerator: NotifyActiveChargedEnergyGenerator(…, chargedPowerRequestRatio × (2.1 − _megajoulesFraction))),
+        /// and the reactor runs at that ratio — the surplus charged power is made, burnt for and lost. A plant that keeps
+        /// up holds a full bar: × 1.1 (checked on t60_tok, 2026-11-13: the generator drew 4.306 MW of 450, the tokamak ran
+        /// at 0.010526 = 1.1 × 4.306 / 450).
+        /// </summary>
+        public const double ChargedRequestFactor = 1.1;
+
+        /// <summary>Points of the upward scan for the gross power that feeds the plasma (Evaluate), spaced by the square of their share.</summary>
+        private const int GrossGrid = 16;
+
         private enum Outcome { Balanced, CapacityLimited, HeatLimited }
 
         /// <summary>Inputs cleaned of NaN, infinities and negatives, plus scratch arrays reused by every evaluation.</summary>
@@ -43,10 +60,23 @@ namespace FNPlugin.Background.Core
             public readonly double[] Thermal, Charged, HotBath, MinThrottle, ChargedWaste;
             public readonly int[] GeneratorReactor;
             public readonly bool[] GeneratorCharged, GeneratorUsesCharged;
-            public readonly double[] MaxEfficiency, InputCapacity, MinimumInput;
+            public readonly double[] MaxEfficiency, InputCapacity, MinimumInput, GeneratorHotBath;
+            /// <summary>Plasma upkeep of every reactor (cleaned copy; null — none).</summary>
+            public readonly PlasmaUpkeep[] Upkeep;
+            /// <summary>Some reactor's plasma takes electricity (not with the infinite electricity cheat): Evaluate searches the gross power.</summary>
+            public readonly bool AnyUpkeep;
+            /// <summary>
+            /// The infinite electricity cheat: the plasma takes no electricity, but its waste heat share is still made (KSPIE:
+            /// power_consumed = requested, then SupplyFnResourcePerSecond(maintenancePowerWasteheatRatio × it)).
+            /// </summary>
+            public readonly bool FreeUpkeep;
+            /// <summary>Upkeep of all reactors at the last Draw, MW.</summary>
+            public double UpkeepTotal;
             public readonly double[] StefanArea, MaxTemperature, EnvironmentMax, External, MassShare, RadiatorFactor;
             public readonly double VesselMaxTemperature;
             public readonly double[] Capacity, ThermalDrawn, ChargedDrawn;
+            /// <summary>Charged power the reactor is asked for (ChargedRequestFactor on charged particle generators' demand).</summary>
+            public readonly double[] ChargedAsked;
             public readonly bool[] HasGenerator;
             public double TotalCapacity;
             /// <summary>
@@ -67,6 +97,7 @@ namespace FNPlugin.Background.Core
                 HotBath = new double[ReactorCount];
                 MinThrottle = new double[ReactorCount];
                 ChargedWaste = new double[ReactorCount];
+                Upkeep = new PlasmaUpkeep[ReactorCount];
                 for (var r = 0; r < ReactorCount; r++)
                 {
                     var reactor = spec.Reactors[r];
@@ -75,7 +106,21 @@ namespace FNPlugin.Background.Core
                     HotBath[r] = NonNegative(reactor.HotBathK);
                     MinThrottle[r] = Math.Min(1, NonNegative(reactor.MinimumThrottle));
                     ChargedWaste[r] = reactor.ChargedProducesWasteHeat ? 1 : 0;
+                    var upkeep = reactor.Upkeep;
+                    if (upkeep == null || !(NonNegative(upkeep.FullMW) > 0)) continue;
+                    Upkeep[r] = new PlasmaUpkeep
+                    {
+                        FullMW = NonNegative(upkeep.FullMW),
+                        Exponent = upkeep.Exponent > 0 && !double.IsInfinity(upkeep.Exponent) ? upkeep.Exponent : 1,
+                        MinimumShare = Math.Min(1, NonNegative(upkeep.MinimumShare)),
+                        MinimumRatio = Math.Min(1, NonNegative(upkeep.MinimumRatio)),
+                        RatioCap = double.IsNaN(upkeep.RatioCap) ? 1 : Math.Min(1, NonNegative(upkeep.RatioCap)),
+                        WasteHeatShare = Math.Min(1, NonNegative(upkeep.WasteHeatShare)),
+                        HighPriority = upkeep.HighPriority
+                    };
+                    AnyUpkeep = !spec.FreeElectricity;
                 }
+                FreeUpkeep = spec.FreeElectricity;
 
                 GeneratorReactor = new int[GeneratorCount];
                 GeneratorCharged = new bool[GeneratorCount];
@@ -83,6 +128,7 @@ namespace FNPlugin.Background.Core
                 MaxEfficiency = new double[GeneratorCount];
                 InputCapacity = new double[GeneratorCount];
                 MinimumInput = new double[GeneratorCount];
+                GeneratorHotBath = new double[GeneratorCount];
                 var shares = new double[GeneratorCount];
                 // a thermal generator takes the charged power only when the reactor has no charged particle generator
                 // (FNGenerator: UsesChargedPower is written from !IsConnectedToChargedGenerator) — enforced here too,
@@ -100,6 +146,9 @@ namespace FNPlugin.Background.Core
                     GeneratorCharged[g] = generator.Mode == GeneratorMode.Charged;
                     GeneratorUsesCharged[g] = !GeneratorCharged[g] && generator.UsesChargedPower && !hasChargedGenerator[r];
                     MaxEfficiency[g] = Math.Min(1, NonNegative(generator.MaxEfficiency));
+                    // an MHD generator's own hot bath (the plasma temperature), else its reactor's
+                    var hotBath = NonNegative(generator.HotBathK);
+                    GeneratorHotBath[g] = hotBath > 0 ? hotBath : HotBath[r];
                     shares[g] = NonNegative(generator.Share);
 
                     var power = GeneratorCharged[g] ? Charged[r] : Thermal[r] + (GeneratorUsesCharged[g] ? Charged[r] : 0);
@@ -161,6 +210,7 @@ namespace FNPlugin.Background.Core
                 Capacity = new double[GeneratorCount];
                 ThermalDrawn = new double[ReactorCount];
                 ChargedDrawn = new double[ReactorCount];
+                ChargedAsked = new double[ReactorCount];
                 HasGenerator = new bool[ReactorCount];
             }
         }
@@ -227,13 +277,16 @@ namespace FNPlugin.Background.Core
             if (!AnyThrottlesOnOverheat(spec))
                 return SolveCappedBar(work, requested, state);
 
-            // the reactors' minimum power alone cannot be cooled: the model stops them (see SteadyState.Overheated)
-            if (Find(work, 0, maxFill, state) != Outcome.Balanced)
+            // the reactors' minimum power alone (with their plasma upkeep) cannot be cooled, or the generators cannot feed
+            // the plasma upkeep before the heat balances: the model stops them (SteadyState.Overheated, PlasmaUnsustained)
+            var idle = Find(work, 0, maxFill, state);
+            if (idle != Outcome.Balanced)
             {
                 Shutdown(state);
-                state.Overheated = true;
-                state.HeatLimited = requested > 0;
-                state.WasteHeatFill = maxFill;
+                state.Overheated = idle == Outcome.HeatLimited;
+                state.PlasmaUnsustained = idle == Outcome.CapacityLimited;
+                state.HeatLimited = state.Overheated && requested > 0;
+                state.WasteHeatFill = state.Overheated ? maxFill : 0;
                 return state;
             }
 
@@ -314,7 +367,9 @@ namespace FNPlugin.Background.Core
             {
                 RequestedElectricMW = requested,
                 ReactorPowerRatio = new double[spec.Reactors.Count],
+                ReactorUpkeepMW = new double[spec.Reactors.Count],
                 GeneratorElectricMW = new double[spec.Generators.Count],
+                GeneratorGrossMW = new double[spec.Generators.Count],
                 GeneratorEfficiency = new double[spec.Generators.Count]
             };
         }
@@ -324,7 +379,9 @@ namespace FNPlugin.Background.Core
             state.ElectricMW = 0;
             state.WasteHeatMW = 0;
             Array.Clear(state.ReactorPowerRatio, 0, state.ReactorPowerRatio.Length);
+            Array.Clear(state.ReactorUpkeepMW, 0, state.ReactorUpkeepMW.Length);
             Array.Clear(state.GeneratorElectricMW, 0, state.GeneratorElectricMW.Length);
+            Array.Clear(state.GeneratorGrossMW, 0, state.GeneratorGrossMW.Length);
         }
 
         private static bool AnyThrottlesOnOverheat(VesselSpec spec)
@@ -491,9 +548,10 @@ namespace FNPlugin.Background.Core
                 double efficiency = 0;
                 if (r >= 0)
                 {
+                    var hotBath = work.GeneratorHotBath[g];
                     efficiency = work.GeneratorCharged[g]
                         ? work.MaxEfficiency[g]
-                        : work.HotBath[r] > 0 ? work.MaxEfficiency[g] * Math.Max(0, Math.Min(1, 1 - 0.75 * coldBath / work.HotBath[r])) : 0;
+                        : hotBath > 0 ? work.MaxEfficiency[g] * Math.Max(0, Math.Min(1, 1 - 0.75 * coldBath / hotBath)) : 0;
                 }
                 state.GeneratorEfficiency[g] = efficiency;
                 work.Capacity[g] = efficiency * work.InputCapacity[g];
@@ -503,8 +561,106 @@ namespace FNPlugin.Background.Core
             if (electricMW > work.TotalCapacity * (1 + 1e-12))
                 return false;
 
+            var gross = electricMW;
+            if (work.AnyUpkeep)
+            {
+                // The generators make what the vessel gets plus the plasma upkeep at the reactors' ratio, which grows with
+                // what they make: find the gross power G with G − U(G) = electricMW. G − U(G) ≤ G, so G lies between
+                // electricMW and the capacity. G − U(G) need not grow with G (an upkeep that grows faster than the
+                // output: a weak generator, ρ^1.5, the charged request factor): the plant settles at the LOWEST such G
+                // (the loaded reactor climbs to it from below), so the range is scanned upward, densely near
+                // electricMW where the root usually is, and the first crossing refined. None — the plasma cannot be fed
+                // with that much left for the vessel.
+                var low = electricMW;
+                var lowExcess = Draw(work, low, state) - work.UpkeepTotal - electricMW;
+                if (lowExcess < 0)
+                {
+                    var found = false;
+                    for (var i = 1; i <= GrossGrid && !found; i++)
+                    {
+                        var share = (double)i / GrossGrid;
+                        var point = electricMW + (work.TotalCapacity - electricMW) * share * share;
+                        var excess = Draw(work, point, state) - work.UpkeepTotal - electricMW;
+                        if (excess < 0 && !(i == GrossGrid && excess >= -electricMW * 1e-12))
+                        {
+                            low = point;
+                            lowExcess = excess;
+                            continue;
+                        }
+                        gross = FindGross(work, state, electricMW, low, lowExcess, point, Math.Max(0, excess));
+                        found = true;
+                    }
+                    if (!found)
+                        return false;
+                }
+            }
+            var waste = Draw(work, gross, state, true);
+            // what each generator delivers to the vessel: its output less its share of the upkeep
+            for (var g = 0; g < work.GeneratorCount; g++)
+            {
+                state.GeneratorGrossMW[g] = state.GeneratorElectricMW[g];
+                if (gross > 0 && gross != electricMW)
+                    state.GeneratorElectricMW[g] *= electricMW / gross;
+            }
+
+            if (work.ExtraHeat != null)
+                waste += NonNegative(work.ExtraHeat(electricMW));
+
+            state.ElectricMW = electricMW;
+            state.WasteHeatMW = Math.Max(0, waste);
+            return true;
+        }
+
+        /// <summary>
+        /// The gross power G in (<paramref name="low"/>, <paramref name="high"/>] at which G − upkeep(G) reaches
+        /// <paramref name="electricMW"/> (excess = G − upkeep − electricMW: negative at low, not at high). Illinois
+        /// (regula falsi that halves a stale end): G − upkeep is piecewise smooth, a few Draws instead of a bisection's 60 —
+        /// the solver evaluates thousands of points per step when the radiators limit the plant. Returns the end that
+        /// delivers the power (excess ≥ 0).
+        /// </summary>
+        private static double FindGross(Work work, SteadyState state, double electricMW, double low, double lowExcess, double high, double highExcess)
+        {
+            var side = 0;
+            var highActual = highExcess; // highExcess may be halved by the method; this is the real one
+            for (var i = 0; i < Iterations; i++)
+            {
+                var width = high - low;
+                if (width <= 1e-12 * Math.Max(1, high) || highActual <= 1e-10 * Math.Max(1, high))
+                    break;
+                var span = highExcess - lowExcess;
+                var mid = span > 0 ? high - highExcess * width / span : (low + high) / 2;
+                if (!(mid > low && mid < high))
+                    mid = (low + high) / 2;
+                var excess = Draw(work, mid, state) - work.UpkeepTotal - electricMW;
+                if (excess >= 0)
+                {
+                    high = mid;
+                    highExcess = highActual = excess;
+                    if (side == 1) lowExcess /= 2;
+                    side = 1;
+                }
+                else
+                {
+                    low = mid;
+                    lowExcess = excess;
+                    if (side == -1) highExcess /= 2;
+                    side = -1;
+                }
+            }
+            return high;
+        }
+
+        /// <summary>
+        /// The generators make <paramref name="grossMW"/> between them (split by capacity, at the efficiencies of the last
+        /// Evaluate): what they draw from the reactors, the reactors' power ratios and upkeep (work.UpkeepTotal), the
+        /// generators' output into the state. Returns <paramref name="grossMW"/>, or with <paramref name="heat"/> the waste
+        /// heat of reactors and generators (the plasma's share of its upkeep included).
+        /// </summary>
+        private static double Draw(Work work, double grossMW, SteadyState state, bool heat = false)
+        {
             Array.Clear(work.ThermalDrawn, 0, work.ReactorCount);
             Array.Clear(work.ChargedDrawn, 0, work.ReactorCount);
+            Array.Clear(work.ChargedAsked, 0, work.ReactorCount);
             Array.Clear(work.HasGenerator, 0, work.ReactorCount);
             var waste = 0.0;
 
@@ -515,11 +671,12 @@ namespace FNPlugin.Background.Core
                 if (r < 0 || work.InputCapacity[g] <= 0) continue;
                 work.HasGenerator[r] = true;
 
-                // demand split by capacity: generator g makes E × capacity_g / Σcapacity, i.e. it draws
-                // E × input capacity_g / Σcapacity — written without dividing by its efficiency, so a generator whose
+                // demand split by capacity: generator g makes G × capacity_g / Σcapacity (G = the gross power: what the
+                // vessel gets plus the plasma upkeep), i.e. it draws G × input capacity_g / Σcapacity — written without
+                // dividing by its efficiency, so a generator whose
                 // efficiency falls to 0 fades out smoothly instead of its heat vanishing in one jump
                 var efficiency = state.GeneratorEfficiency[g];
-                var demandInput = work.TotalCapacity > 0 ? electricMW * work.InputCapacity[g] / work.TotalCapacity : 0;
+                var demandInput = work.TotalCapacity > 0 ? grossMW * work.InputCapacity[g] / work.TotalCapacity : 0;
                 state.GeneratorElectricMW[g] = efficiency * demandInput;
 
                 var input = Math.Max(demandInput, work.MinimumInput[g]);
@@ -546,28 +703,39 @@ namespace FNPlugin.Background.Core
 
                 work.ThermalDrawn[r] += thermal;
                 work.ChargedDrawn[r] += charged;
+                // a charged particle generator asks the reactor for more than its demand (not for the minimum power,
+                // which the reactor holds by itself)
+                work.ChargedAsked[r] += work.GeneratorCharged[g] ? demandInput * ChargedRequestFactor : charged;
                 waste += work.GeneratorCharged[g]
                     ? charged * (1 - efficiency)
                     : -thermal * efficiency + charged * (1 - efficiency);
             }
 
+            work.UpkeepTotal = 0;
             for (var r = 0; r < work.ReactorCount; r++)
             {
                 // without a generator nothing asks for the minimum power: the reactor idles
                 var ratio = work.HasGenerator[r] ? work.MinThrottle[r] : 0;
                 if (work.Thermal[r] > 0) ratio = Math.Max(ratio, work.ThermalDrawn[r] / work.Thermal[r]);
-                if (work.Charged[r] > 0) ratio = Math.Max(ratio, work.ChargedDrawn[r] / work.Charged[r]);
+                if (work.Charged[r] > 0) ratio = Math.Max(ratio, Math.Max(work.ChargedDrawn[r], work.ChargedAsked[r]) / work.Charged[r]);
                 ratio = Math.Min(1, ratio);
                 state.ReactorPowerRatio[r] = ratio;
                 waste += ratio * work.Thermal[r] + work.ChargedWaste[r] * ratio * work.Charged[r];
+
+                // Upkeep only for a reactor some generator draws from. At a ratio of 0 the tokamak still pays its
+                // MinimumShare: in the game a running plasma's upkeep is itself a demand on the generators, which keeps the
+                // ratio above 0 (KSPIE asks for nothing only at reactor_power_ratio 0 — the plasma then fades). A reactor
+                // no generator can draw from idles at 0 with no upkeep: nothing asks for its power, as in the game.
+                var upkeep = work.Upkeep[r] != null && work.HasGenerator[r] ? work.Upkeep[r].PowerMW(ratio) : 0;
+                if (upkeep > 0)
+                    waste += work.Upkeep[r].WasteHeatShare * upkeep;
+                if (work.FreeUpkeep)
+                    upkeep = 0;
+                state.ReactorUpkeepMW[r] = upkeep;
+                work.UpkeepTotal += upkeep;
             }
 
-            if (work.ExtraHeat != null)
-                waste += NonNegative(work.ExtraHeat(electricMW));
-
-            state.ElectricMW = electricMW;
-            state.WasteHeatMW = Math.Max(0, waste);
-            return true;
+            return heat ? waste : grossMW;
         }
 
         private static double RadiatorTemperature(Work work, int k, double fill)

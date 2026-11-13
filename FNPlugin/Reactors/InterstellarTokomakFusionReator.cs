@@ -42,6 +42,26 @@ namespace FNPlugin.Reactors
             }
         }
 
+        /// <summary>
+        /// Fork (step Т6-0): HeatingPowerRequirements as a function of the power ratio — max(full × ratio^heatingRequestExponent,
+        /// full × minimumHeatingRequirements), ratio = required_reactor_ratio. In a steady state the plasma buffer is full
+        /// (storedPlasmaEnergyRatio = plasmaBufferSize), so OnFixedUpdate asks for exactly that while reactor_power_ratio > 0.
+        /// </summary>
+        internal override Background.Core.PlasmaUpkeep BackgroundUpkeep()
+        {
+            var mode = CurrentFuelMode;
+            return new Background.Core.PlasmaUpkeep
+            {
+                FullMW = mode == null ? PowerRequirement : PowerRequirement * mode.NormalizedPowerRequirements,
+                Exponent = heatingRequestExponent,
+                MinimumShare = minimumHeatingRequirements,
+                MinimumRatio = minReactorRatio,
+                RatioCap = PowerRatio,
+                WasteHeatShare = maintenancePowerWasteheatRatio,
+                HighPriority = getPowerPriority() == 0
+            };
+        }
+
         public override void OnUpdate()
         {
             base.OnUpdate();

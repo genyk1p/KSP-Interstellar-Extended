@@ -2343,11 +2343,31 @@ namespace FNPlugin.Reactors
         private bool _backgroundReady;
         private bool _backgroundErrorLogged;
 
-        /// <summary>Fusion reactors need electric power to keep their plasma (PowerRequirement): not modelled yet.</summary>
-        protected virtual bool CanRunInBackground => true;
+        /// <summary>
+        /// Fork (step Т6-0 of todo/trials-tz.md): the electric power a fusion reactor's plasma needs, for the background
+        /// model and the editor heat window; null — none (every reactor but the fusion ones).
+        /// </summary>
+        internal virtual Background.Core.PlasmaUpkeep BackgroundUpkeep() => null;
 
-        /// <summary>Fork (cooling step 5): for the editor heat window, which notes what the model leaves out.</summary>
-        internal bool NeedsPlasmaUpkeep => !CanRunInBackground;
+        /// <summary>
+        /// Fork (step Т6-0): the factor of MaximumThermalPower and MaximumChargedPower that comes from the plasma (fusion
+        /// reactors: PlasmaModifier), divided out like the momentary modifiers — the model finds itself whether the plasma
+        /// is fed. 0 — no plasma: the reactor makes nothing.
+        /// </summary>
+        protected virtual double BackgroundPlasmaFactor => 1;
+
+        /// <summary>
+        /// What the reactor can supply (and bills fuel for), MW, for the background model and the editor heat window: its
+        /// own MaximumThermalPower / MaximumChargedPower (subclass factors included) with the momentary gee force and
+        /// overheat modifiers and the plasma factor divided out. The part of the power lost in the reactor
+        /// (lostThermalPowerRatio 0.975 on antimatter cores) is neither delivered nor burnt, as in OnFixedUpdate.
+        /// </summary>
+        internal void BackgroundPowers(out double thermal, out double charged)
+        {
+            var momentary = geeForceModifier * overheatModifier * BackgroundPlasmaFactor;
+            thermal = momentary > 1e-6 ? MaximumThermalPower / momentary * (1 - lostThermalPowerRatio) : 0;
+            charged = momentary > 1e-6 ? MaximumChargedPower / momentary * (1 - lostChargedPowerRatio) : 0;
+        }
 
         public override void OnLoad(ConfigNode node)
         {
@@ -2363,30 +2383,26 @@ namespace FNPlugin.Reactors
         }
 
         /// <summary>
-        /// What the background model needs to run this reactor while the vessel is unloaded. Maximum powers are the
-        /// reactor's own MaximumThermalPower / MaximumChargedPower (subclass factors included) with the momentary gee
-        /// force and overheat modifiers divided out: the model finds the heat balance itself.
+        /// What the background model needs to run this reactor while the vessel is unloaded (BackgroundPowers: the
+        /// maximum powers with the momentary modifiers divided out — the model finds the heat balance itself), and a
+        /// fusion reactor's plasma upkeep.
         /// </summary>
         private void SaveBackgroundValues(ConfigNode node)
         {
             node.SetValue(Background.BackgroundSnapshot.ReactorMarker, "True", true);
             // the fields, not the CurrentFuelMode getter: on a reactor whose start failed the getter resets the fuel mode
             var variant = currentFuelVariant;
-            if (_currentFuelMode == null || variant == null || !CanRunInBackground || !IsEnabled)
+            if (_currentFuelMode == null || variant == null || !IsEnabled)
             {
                 node.SetValue(Background.BackgroundSnapshot.Active, "False", true);
-                // running but not modelled (fusion plasma upkeep, no fuel mode): the vessel's power is not known
-                // completely, its consumers must not run on the rest of it (BackgroundSnapshot.PowerUnknown)
+                // running but not modelled (no fuel mode): the vessel's power is not known completely, its consumers
+                // must not run on the rest of it (BackgroundSnapshot.PowerUnknown)
                 node.SetValue(Background.BackgroundSnapshot.PowerUnknown, IsEnabled.ToString(), true);
                 return;
             }
             node.SetValue(Background.BackgroundSnapshot.PowerUnknown, "False", true);
 
-            // what the reactor can supply (and bills fuel for): the part of the power lost in the reactor
-            // (lostThermalPowerRatio 0.975 on antimatter cores) is neither delivered nor burnt, as in OnFixedUpdate
-            var momentary = geeForceModifier * overheatModifier;
-            var thermal = momentary > 1e-6 ? MaximumThermalPower / momentary * (1 - lostThermalPowerRatio) : 0;
-            var charged = momentary > 1e-6 ? MaximumChargedPower / momentary * (1 - lostChargedPowerRatio) : 0;
+            BackgroundPowers(out var thermal, out var charged);
             node.SetValue(Background.BackgroundSnapshot.Active, (thermal + charged > 0).ToString(), true);
             node.SetValue(Background.BackgroundSnapshot.ThermalMW, Background.BackgroundSnapshot.Number(thermal), true);
             node.SetValue(Background.BackgroundSnapshot.ChargedMW, Background.BackgroundSnapshot.Number(charged), true);
@@ -2394,6 +2410,23 @@ namespace FNPlugin.Reactors
             node.SetValue(Background.BackgroundSnapshot.MinimumThrottle, Background.BackgroundSnapshot.Number(Math.Max(MinimumThrottle, ForcedMinimumThrottleRatio)), true);
             node.SetValue(Background.BackgroundSnapshot.ChargedWasteHeat, chargedPowerProducesWasteheat.ToString(), true);
             node.SetValue(Background.BackgroundSnapshot.OverheatFill, Background.BackgroundSnapshot.Number(hasOverheatEffects ? overheatThreshHold : 1), true);
+
+            // a fusion reactor's plasma upkeep (step Т6-0); written even with the infinite electricity cheat on: the
+            // background step checks the cheat itself
+            var upkeep = BackgroundUpkeep();
+            // a NaN upkeep must not be read as none (free power): BackgroundSnapshot.Save writes bgSaveError instead
+            if (upkeep != null && (double.IsNaN(upkeep.FullMW) || double.IsInfinity(upkeep.FullMW)))
+                throw new InvalidOperationException("plasma upkeep is " + upkeep.FullMW);
+            if (upkeep != null && upkeep.FullMW > 0)
+            {
+                node.SetValue(Background.BackgroundSnapshot.UpkeepMW, Background.BackgroundSnapshot.Number(upkeep.FullMW), true);
+                node.SetValue(Background.BackgroundSnapshot.UpkeepExponent, Background.BackgroundSnapshot.Number(upkeep.Exponent), true);
+                node.SetValue(Background.BackgroundSnapshot.UpkeepMinimumShare, Background.BackgroundSnapshot.Number(upkeep.MinimumShare), true);
+                node.SetValue(Background.BackgroundSnapshot.UpkeepMinimumRatio, Background.BackgroundSnapshot.Number(upkeep.MinimumRatio), true);
+                node.SetValue(Background.BackgroundSnapshot.UpkeepRatioCap, Background.BackgroundSnapshot.Number(upkeep.RatioCap), true);
+                node.SetValue(Background.BackgroundSnapshot.UpkeepWasteHeat, Background.BackgroundSnapshot.Number(upkeep.WasteHeatShare), true);
+                node.SetValue(Background.BackgroundSnapshot.UpkeepHighPriority, upkeep.HighPriority.ToString(), true);
+            }
 
             // Same amounts per MJ as ConsumeReactorFuel / ProduceReactorProduct. Written even with the infinite fuel
             // cheat on: the background step checks the cheat itself, a save must not keep it.

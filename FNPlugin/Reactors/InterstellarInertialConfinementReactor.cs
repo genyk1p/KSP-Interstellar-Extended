@@ -149,6 +149,27 @@ namespace FNPlugin.Reactors
             }
         }
 
+        /// <summary>
+        /// Fork (step Т6-0): OnFixedUpdate asks for LaserPowerRequirements × required_reactor_ratio of the primary input
+        /// (Megajoules in every part, multiplier 1; the multiplier is divided out). Startup charging, the jump start and
+        /// the secondary input (ElectricCharge when megajoules run short) are transients the model leaves out: it takes the
+        /// reactor as running.
+        /// </summary>
+        internal override Background.Core.PlasmaUpkeep BackgroundUpkeep()
+        {
+            var laser = LaserPowerRequirements;
+            return new Background.Core.PlasmaUpkeep
+            {
+                FullMW = primaryInputMultiplier > 0 ? laser / primaryInputMultiplier : 0,
+                Exponent = 1,
+                MinimumShare = 0,
+                MinimumRatio = minReactorRatio,
+                RatioCap = PowerRatio,
+                WasteHeatShare = maintenancePowerWasteheatRatio,
+                HighPriority = getPowerPriority() == 0
+            };
+        }
+
         public double StartupPower
         {
             get

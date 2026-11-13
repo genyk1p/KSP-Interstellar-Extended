@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 
 // Steady-state model of the KSPIE power plant of an unloaded vessel (task todo/kspie-rails-warp.md, option A).
@@ -21,12 +22,50 @@ namespace FNPlugin.Background.Core
         }
     }
 
+    /// <summary>
+    /// Electric power a fusion reactor's plasma needs while it runs, MW, as a function of its power ratio ρ (fork, step Т6-0
+    /// of todo/trials-tz.md): U(ρ) = FullMW × max(x^Exponent, MinimumShare), x = max(MinimumRatio, min(ρ, RatioCap)) — x is
+    /// KSPIE's required_reactor_ratio (reactor_power_ratio is capped by the power slider, not less than minReactorRatio).
+    /// Tokamak (InterstellarTokamakFusionReactor.HeatingPowerRequirements): FullMW = NormalizedPowerRequirement, Exponent =
+    /// heatingRequestExponent (1.5), MinimumShare = minimumHeatingRequirements (0.1) — while reactor_power_ratio > 0 it never
+    /// asks for less (at 0 it asks for nothing and the plasma fades; the model keeps a fed reactor's ratio above 0, see
+    /// SteadyStateSolver.Draw). Inertial confinement (LaserPowerRequirements × required_reactor_ratio): FullMW =
+    /// LaserPowerRequirements, Exponent 1, MinimumShare 0. The generators feed the plasma before the vessel
+    /// (SteadyStateSolver); WasteHeatShare of it becomes waste heat in the reactor (maintenancePowerWasteheatRatio), the rest
+    /// goes into the plasma.
+    /// </summary>
+    public sealed class PlasmaUpkeep
+    {
+        public double FullMW;
+        public double Exponent = 1;
+        public double MinimumShare;
+        public double MinimumRatio;
+        public double RatioCap = 1;
+        public double WasteHeatShare;
+        /// <summary>
+        /// The reactor's powerPriority is 0: KSPIE counts its upkeep in ResourceDemandHighPriority, which the available
+        /// stable supply of factories and transmitters is less by (GetAvailableStableSupply). False for the cyclotron
+        /// (FNParticleAccelerator, powerPriority 1).
+        /// </summary>
+        public bool HighPriority = true;
+
+        /// <summary>The upkeep at power ratio <paramref name="ratio"/>, MW (inputs are expected clean: SteadyStateSolver cleans them).</summary>
+        public double PowerMW(double ratio)
+        {
+            if (!(FullMW > 0)) return 0;
+            var x = Math.Max(MinimumRatio, Math.Min(Math.Max(0, ratio), RatioCap));
+            var share = x > 0 ? Math.Pow(x, Exponent) : 0;
+            return FullMW * Math.Max(share, MinimumShare);
+        }
+    }
+
     public sealed class ReactorSpec
     {
         /// <summary>
         /// Maximum thermal power, MW: InterstellarReactor.MaximumThermalPower (power slider, subclass factors such as
         /// the pebble bed's thermal ratio efficiency or the molten salt reactor's actinide poisoning) with the
-        /// momentary gee force and overheat modifiers divided out.
+        /// momentary gee force and overheat modifiers and a fusion reactor's plasma factor (PlasmaModifier) divided out
+        /// (InterstellarReactor.BackgroundPowers; 0 when the plasma factor is 0: no plasma, no power).
         /// </summary>
         public double ThermalMW;
         /// <summary>Maximum charged particle power, MW (InterstellarReactor.MaximumChargedPower, same treatment).</summary>
@@ -58,6 +97,8 @@ namespace FNPlugin.Background.Core
         /// </summary>
         public readonly List<ResourcePerMJ> BreedingInputs = new List<ResourcePerMJ>();
         public readonly List<ResourcePerMJ> BreedingOutputs = new List<ResourcePerMJ>();
+        /// <summary>A fusion reactor's plasma upkeep; null — none (fission and the rest).</summary>
+        public PlasmaUpkeep Upkeep;
 
         public double TotalMW => ThermalMW + ChargedMW;
     }
@@ -79,8 +120,9 @@ namespace FNPlugin.Background.Core
         public double MaxEfficiency;
         /// <summary>
         /// Fraction of the reactor power this generator may draw: CapacityRatio × min(1, PowerControlRatio) × the
-        /// reactor's usage ratio for this kind of generator (ThermalEnergyEfficiency or ChargedParticleEnergyEfficiency;
-        /// 1 for fission, 0.01 for antimatter thermal power).
+        /// reactor's usage ratio for this kind of generator (ThermalEnergyEfficiency, ChargedParticleEnergyEfficiency, or
+        /// PlasmaEnergyEfficiency for an MHD generator; 1 for fission, 0.01 for antimatter thermal power;
+        /// FNGenerator.BackgroundShare).
         /// </summary>
         public double Share = 1;
         /// <summary>
@@ -91,6 +133,14 @@ namespace FNPlugin.Background.Core
         public bool UsesChargedPower;
         /// <summary>An engine's integrated generator: never draws more than the reactor's minimum power (FNGenerator.isLimitedByMinThrottle).</summary>
         public bool LimitedToMinimumThrottle;
+        /// <summary>
+        /// Hot bath of this generator, K; 0 — its reactor's (ReactorSpec.HotBathK). An MHD generator (FNGenerator.isMHD) runs
+        /// on the plasma temperature (FNGenerator.GetHotBathTemperature: the core temperature up to the reactor's hot bath,
+        /// above it hot bath + (core - hot bath)^0.7; when the reactor does not support MHD, mixed with the hot bath by the
+        /// square of the charged power ratio), which it writes itself; it is a thermal mode generator otherwise (its Share
+        /// uses the reactor's PlasmaEnergyEfficiency).
+        /// </summary>
+        public double HotBathK;
     }
 
     public sealed class RadiatorSpec
@@ -124,6 +174,11 @@ namespace FNPlugin.Background.Core
         public readonly List<RadiatorSpec> Radiators = new List<RadiatorSpec>();
         /// <summary>Temperature a radiator without its own ExternalK radiates against, K (PhysicsGlobals.SpaceTemperature).</summary>
         public double ExternalTemperatureK = 4;
+        /// <summary>
+        /// The infinite electricity cheat is on: the plasma takes no electricity, as KSPIE does not draw it then; its waste
+        /// heat share is still made (KSPIE counts the requested upkeep as received).
+        /// </summary>
+        public bool FreeElectricity;
     }
 
     /// <summary>Operating point the vessel settles at for a given electric demand.</summary>
@@ -135,8 +190,8 @@ namespace FNPlugin.Background.Core
         public double RequestedElectricMW;
         /// <summary>
         /// What the generators could make at the radiators' temperature of this operating point, MW — KSPIE's stable
-        /// supply on a loaded vessel (generator maximum at the current efficiency). 0 when the plant is stopped or
-        /// has no radiators or generators.
+        /// supply on a loaded vessel (generator maximum at the current efficiency). Gross: the vessel can get at most
+        /// CapacityMW less the plasma upkeep (ReactorUpkeepMW). 0 when the plant is stopped or has no radiators or generators.
         /// </summary>
         public double CapacityMW;
         /// <summary>Fill fraction of the waste heat bar at equilibrium.</summary>
@@ -154,16 +209,34 @@ namespace FNPlugin.Background.Core
         /// </summary>
         public bool HeatLimited;
         /// <summary>
-        /// Reactors: even their minimum power cannot be cooled. In the game the reactor keeps running hot (overheat
+        /// Reactors: even their minimum power with their plasma upkeep (its conversion heat and waste heat share) cannot be
+        /// cooled. In the game the reactor keeps running hot (overheat
         /// modifier ≥ 0.75 at a full waste heat bar) until the radiators explode. Thermal receivers only: the bar ends
         /// full and an enabled radiator reaches its maximum temperature there, which blows it up in the game. The model
         /// stops the plant instead (conservative): nothing runs, nothing is burnt, nothing is delivered.
         /// </summary>
         public bool Overheated;
+        /// <summary>
+        /// The generators cannot feed the fusion reactors' plasma upkeep (PlasmaUpkeep) at any operating point below the
+        /// overheat threshold: in the game the plasma fades and the reactor stops making power. The model stops the plant
+        /// (nothing runs, nothing is burnt, nothing is delivered), as for Overheated.
+        /// </summary>
+        public bool PlasmaUnsustained;
         /// <summary>Power ratio of every reactor, 0..1 (same order as VesselSpec.Reactors).</summary>
         public double[] ReactorPowerRatio;
-        /// <summary>Electric power of every generator, MW (same order as VesselSpec.Generators).</summary>
+        /// <summary>Plasma upkeep every reactor takes from the generators, MW (0 for reactors without one).</summary>
+        public double[] ReactorUpkeepMW;
+        /// <summary>
+        /// Electric power every generator delivers to the vessel, MW (same order as VesselSpec.Generators): what it makes
+        /// less its share of the plasma upkeep (the upkeep spread over all generators by output), so that they add up to
+        /// ElectricMW.
+        /// </summary>
         public double[] GeneratorElectricMW;
+        /// <summary>
+        /// What every generator makes in all, MW (plasma upkeep included): with reactors short of fuel the vessel gets
+        /// Σ GeneratorGrossMW × its reactor's fuel share − Σ ReactorUpkeepMW × that reactor's share (InterstellarBackgroundPower).
+        /// </summary>
+        public double[] GeneratorGrossMW;
         /// <summary>Efficiency of every generator at equilibrium.</summary>
         public double[] GeneratorEfficiency;
     }
