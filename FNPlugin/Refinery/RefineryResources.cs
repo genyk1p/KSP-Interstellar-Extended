@@ -16,13 +16,43 @@ namespace FNPlugin.Refinery
         /// <summary>The vessel the refinery is on (loaded or not).</summary>
         public abstract Vessel Vessel { get; }
 
+        /// <summary>
+        /// Field trials (todo/trials-tz.md, Т5 б): what a request stored (a negative demand, what the tanks or the ledger
+        /// accepted) is counted here under <see cref="Process"/> — the controller's counter on a loaded vessel, the
+        /// background step's own on an unloaded one. Null — not counted.
+        /// </summary>
+        public TrialOutput Trial;
+        /// <summary>The activity's class name (RefineryActivity.Initialize).</summary>
+        public string Process;
+
         public abstract IEnumerable<PartResource> GetConnectedResources(string resourceName);
 
-        public abstract double RequestResource(string resourceName, double demand);
+        // KSP convention: demand < 0 stores, the result is minus what was stored
+        public double RequestResource(string resourceName, double demand) => Counted(resourceName, Request(resourceName, demand));
 
-        public abstract double RequestResource(string resourceName, double demand, ResourceFlowMode flowMode);
+        public double RequestResource(string resourceName, double demand, ResourceFlowMode flowMode) =>
+            Counted(resourceName, Request(resourceName, demand, flowMode));
 
-        public abstract double RequestResource(int resourceId, double demand, ResourceFlowMode flowMode);
+        public double RequestResource(int resourceId, double demand, ResourceFlowMode flowMode)
+        {
+            var result = Request(resourceId, demand, flowMode);
+            if (result < 0 && Trial != null)
+                Trial.Add(Process, PartResourceLibrary.Instance.GetDefinition(resourceId)?.name, -result);
+            return result;
+        }
+
+        private double Counted(string resourceName, double result)
+        {
+            if (result < 0 && Trial != null)
+                Trial.Add(Process, resourceName, -result);
+            return result;
+        }
+
+        protected abstract double Request(string resourceName, double demand);
+
+        protected abstract double Request(string resourceName, double demand, ResourceFlowMode flowMode);
+
+        protected abstract double Request(int resourceId, double demand, ResourceFlowMode flowMode);
 
         public abstract void GetResourceMass(PartResourceDefinition definition, out double spareRoomMass, out double maximumMass);
 
@@ -53,11 +83,11 @@ namespace FNPlugin.Refinery
 
         public override IEnumerable<PartResource> GetConnectedResources(string resourceName) => _part.GetConnectedResources(resourceName);
 
-        public override double RequestResource(string resourceName, double demand) => _part.RequestResource(resourceName, demand);
+        protected override double Request(string resourceName, double demand) => _part.RequestResource(resourceName, demand);
 
-        public override double RequestResource(string resourceName, double demand, ResourceFlowMode flowMode) => _part.RequestResource(resourceName, demand, flowMode);
+        protected override double Request(string resourceName, double demand, ResourceFlowMode flowMode) => _part.RequestResource(resourceName, demand, flowMode);
 
-        public override double RequestResource(int resourceId, double demand, ResourceFlowMode flowMode) => _part.RequestResource(resourceId, demand, flowMode);
+        protected override double Request(int resourceId, double demand, ResourceFlowMode flowMode) => _part.RequestResource(resourceId, demand, flowMode);
 
         public override void GetResourceMass(PartResourceDefinition definition, out double spareRoomMass, out double maximumMass) =>
             _part.GetResourceMass(definition, out spareRoomMass, out maximumMass);
@@ -120,7 +150,7 @@ namespace FNPlugin.Refinery
             return IsCrossfeedBound(mode);
         }
 
-        private double Request(string resourceName, double demand, ResourceFlowMode mode) =>
+        private double LedgerRequest(string resourceName, double demand, ResourceFlowMode mode) =>
             Blocked(resourceName, mode) ? 0 : _ledger.Request(resourceName, demand);
 
         private double Room(string resourceName, ResourceFlowMode mode) =>
@@ -146,12 +176,12 @@ namespace FNPlugin.Refinery
             };
         }
 
-        public override double RequestResource(string resourceName, double demand) => Request(resourceName, demand, ResourceFlowMode.NULL);
+        protected override double Request(string resourceName, double demand) => LedgerRequest(resourceName, demand, ResourceFlowMode.NULL);
 
-        public override double RequestResource(string resourceName, double demand, ResourceFlowMode flowMode) => Request(resourceName, demand, flowMode);
+        protected override double Request(string resourceName, double demand, ResourceFlowMode flowMode) => LedgerRequest(resourceName, demand, flowMode);
 
-        public override double RequestResource(int resourceId, double demand, ResourceFlowMode flowMode) =>
-            Request(PartResourceLibrary.Instance.GetDefinition(resourceId)?.name, demand, flowMode);
+        protected override double Request(int resourceId, double demand, ResourceFlowMode flowMode) =>
+            LedgerRequest(PartResourceLibrary.Instance.GetDefinition(resourceId)?.name, demand, flowMode);
 
         public override void GetResourceMass(PartResourceDefinition definition, out double spareRoomMass, out double maximumMass)
         {

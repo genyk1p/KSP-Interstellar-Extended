@@ -96,10 +96,16 @@ namespace FNPlugin.Resources
         private bool _backgroundReady;
         private bool _backgroundErrorLogged;
 
+        private Refinery.TrialOutput _trial;
+
+        /// <summary>Field trials: what the factory stored on this loaded vessel, until Homestead takes it (Refinery.TrialOutput).</summary>
+        public Refinery.TrialOutput Trial => _trial ?? (_trial = new Refinery.TrialOutput(this));
+
         public override void OnLoad(ConfigNode node)
         {
             base.OnLoad(node);
             _loadedBackgroundValues = Background.BackgroundSnapshot.CopyBackgroundValues(node);
+            Trial.Load(node);
         }
 
         public override void OnSave(ConfigNode node)
@@ -107,6 +113,7 @@ namespace FNPlugin.Resources
             base.OnSave(node);
             if (HighLogic.LoadedSceneIsFlight)
                 Background.BackgroundSnapshot.Save(this, node, _backgroundReady, _loadedBackgroundValues, SaveBackgroundValues, ref _backgroundErrorLogged);
+            Trial.Save(node);   // empty outside flight: nothing written
         }
 
         /// <summary>
@@ -179,6 +186,7 @@ namespace FNPlugin.Resources
             var outputResourceInLiter = consumedMass / _metallicHydrogenDefinition.density;
 
             var currentRate = -part.RequestResource(_metallicHydrogenDefinition.id, -outputResourceInLiter, ResourceFlowMode.STAGE_PRIORITY_FLOW);
+            Trial.Add(nameof(MetallicHydrogenFactory), _metallicHydrogenDefinition.name, currentRate);   // units stored
 
             productionRate = 1000 * currentRate * _metallicHydrogenDefinition.density / fixedDeltaTime;
         }

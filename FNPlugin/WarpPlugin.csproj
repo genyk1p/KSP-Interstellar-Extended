@@ -181,6 +181,7 @@
     <Compile Include="Refinery\Activity\AtmosphereProcessor.cs" />
     <Compile Include="Refinery\RefineryActivity.cs" />
     <Compile Include="Refinery\RefineryResources.cs" />
+    <Compile Include="Refinery\TrialOutput.cs" />
     <Compile Include="Refinery\Activity\PartialMethaneOxidation.cs" />
     <Compile Include="Powermanagement\InterstellarPowerSupply.cs" />
     <Compile Include="Refinery\Activity\RegolithProcessor.cs" />

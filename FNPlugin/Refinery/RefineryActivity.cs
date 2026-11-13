@@ -68,6 +68,11 @@ namespace FNPlugin.Refinery
             _part = localPart;
             if (_resources == null)
                 _resources = new PartRefineryResources(localPart);
+            // field trials (TrialOutput): what this activity stores counts under its class name — on a loaded vessel in
+            // the controller's counter; in the background the consumer gave _resources its step's own
+            _resources.Process = GetType().Name;
+            if (controller != null)
+                _resources.Trial = controller.Trial;
             _vessel = _resources.Vessel;
             _refineryController = controller;
 

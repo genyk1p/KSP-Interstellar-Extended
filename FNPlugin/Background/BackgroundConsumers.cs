@@ -226,7 +226,7 @@ namespace FNPlugin.Background
                         if (kind == RefineryKind)
                             RefineryConsumer.Read(vessel, part, node, where, reading);
                         else if (kind == RecipeKind)
-                            RecipeConsumer.Read(node, where, reading);
+                            RecipeConsumer.Read(node, module.moduleName, where, reading);
                         else if (kind == TransmitterKind)
                             TransmitterConsumer.Read(protoVessel, node, where, reading);
                     }
@@ -281,6 +281,8 @@ namespace FNPlugin.Background
             private double _productionModifier;
             private bool _overflow;
             private double _receivedRatio;
+            // field trials: what the activity stored in this step, added to the node's TrialOutput.Field at Commit
+            private readonly TrialOutput _stepOutput = new TrialOutput();
 
             public static void Read(Vessel vessel, ProtoPartSnapshot part, ConfigNode node, string where, ConsumerReading reading)
             {
@@ -315,6 +317,7 @@ namespace FNPlugin.Background
                 consumer._requestedRatio = TryGet(node, "powerPercentage", out var percentage) ? Math.Max(0, Math.Min(100, percentage)) / 100 : 1;
                 consumer.Demand.Priority = TryGet(node, Priority, out var priority) ? (int)priority : 4;
                 consumer.Demand.TakesBattery = true; // InterstellarRefineryController.FixedUpdate takes ElectricCharge for the shortage
+                consumer._resources.Trial = consumer._stepOutput;
                 consumer._activity = (RefineryActivity)Activator.CreateInstance(type);
                 consumer._activity.InitializeForBackground(prefab, consumer._resources);
                 reading.Consumers.Add(consumer);
@@ -336,6 +339,7 @@ namespace FNPlugin.Background
                 // as InterstellarRefineryController.FixedUpdate
                 _receivedRatio = _fullMW > 0 ? receivedMW / _fullMW : 0;
                 _resources.Ledger = ledger;
+                _stepOutput.Clear();
                 // some activities read their stock only here (the Haber process: available hydrogen and nitrogen, room
                 // for ammonia); on a loaded vessel the refinery window calls it every frame
                 _activity.HasActivityRequirements();
@@ -347,6 +351,7 @@ namespace FNPlugin.Background
             {
                 // the refinery's own catch-up on load runs at this ratio
                 Node.SetValue("lastPowerRatio", BackgroundSnapshot.Number(_receivedRatio), true);
+                TrialOutput.AddToNode(Node, _stepOutput);
                 base.Commit(step, nowText);
             }
 
@@ -418,8 +423,11 @@ namespace FNPlugin.Background
             private double _minimumShare;
             private List<KeyValuePair<string, double>> _inputs;
             private List<KeyValuePair<string, double>> _outputs;
+            // field trials: a factory's outputs count under its module name (TrialOutput.Factories); what they stored in this step
+            private string _trialProcess;
+            private TrialOutput _stepOutput;
 
-            public static void Read(ConfigNode node, string where, ConsumerReading reading)
+            public static void Read(ConfigNode node, string moduleName, string where, ConsumerReading reading)
             {
                 // off, or unable to work where it is (the drill not landed or extended): runs neither loaded nor here
                 if (!GetBool(node, BackgroundSnapshot.Active)) return;
@@ -440,6 +448,11 @@ namespace FNPlugin.Background
                     _inputs = inputs,
                     _outputs = outputs
                 };
+                if (TrialOutput.Factories.Contains(moduleName))
+                {
+                    consumer._trialProcess = moduleName;
+                    consumer._stepOutput = new TrialOutput();
+                }
                 consumer.Demand.Priority = TryGet(node, Priority, out var priority) ? (int)priority : 2;
                 consumer.Demand.WasteHeatFraction = TryGet(node, HeatFraction, out var heat) ? Math.Max(0, Math.Min(1, heat)) : 0;
                 consumer.Demand.TakesBattery = GetBool(node, TakesBattery);
@@ -456,9 +469,22 @@ namespace FNPlugin.Background
 
             public override void Run(StepContext step, ResourceLedger ledger, double receivedMW)
             {
+                _stepOutput?.Clear();
                 if (Demand.DemandMW <= 0 && _demandMW > 0) return;
                 var share = _demandMW > 0 ? receivedMW / _demandMW : 1;
                 RecipeStep.Run(ledger, _inputs, _outputs, share, _minimumShare, step.Elapsed);
+                if (_stepOutput == null) return;
+                // the ledger is this consumer's own (InterstellarBackgroundPower forks one per consumer): what it holds
+                // more of an output is what the recipe stored
+                foreach (var change in ledger.Changes)
+                    if (change.Value > 0 && _outputs.Any(output => output.Key == change.Key))
+                        _stepOutput.Add(_trialProcess, change.Key, change.Value);
+            }
+
+            public override void Commit(StepContext step, string nowText)
+            {
+                TrialOutput.AddToNode(Node, _stepOutput);
+                base.Commit(step, nowText);
             }
         }
 

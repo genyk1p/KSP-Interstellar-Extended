@@ -63,11 +63,17 @@ namespace FNPlugin.Refinery
         private bool _backgroundReady;
         private bool _backgroundErrorLogged;
 
+        private TrialOutput _trial;
+
+        /// <summary>Field trials: what the activities stored on this loaded vessel, until Homestead takes it (TrialOutput).</summary>
+        public TrialOutput Trial => _trial ?? (_trial = new TrialOutput(this));
+
         public override void OnSave(ConfigNode node)
         {
             base.OnSave(node);
             if (HighLogic.LoadedSceneIsFlight)
                 Background.BackgroundSnapshot.Save(this, node, _backgroundReady, _loadedBackgroundValues, SaveBackgroundValues, ref _backgroundErrorLogged);
+            Trial.Save(node);   // empty outside flight: nothing written
         }
 
         /// <summary>
@@ -101,6 +107,7 @@ namespace FNPlugin.Refinery
         {
             base.OnLoad(node);
             _loadedBackgroundValues = Background.BackgroundSnapshot.CopyBackgroundValues(node);
+            Trial.Load(node);
 
             var interstellarPowerSupply = part.FindModuleImplementing<InterstellarPowerSupply>();
             if (interstellarPowerSupply != null)

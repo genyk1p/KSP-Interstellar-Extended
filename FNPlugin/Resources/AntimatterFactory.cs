@@ -41,7 +41,11 @@ namespace FNPlugin.Resources
         public override void OnStart(StartState state)
         {
             _antimatterDefinition = PartResourceLibrary.Instance.GetDefinition(resourceName);
-            _generator = new AntimatterGenerator(part, efficiencyMultiplier, _antimatterDefinition);
+            _generator = new AntimatterGenerator(part, efficiencyMultiplier, _antimatterDefinition)
+            {
+                Trial = Trial,
+                TrialProcess = nameof(AntimatterFactory)
+            };
 
             productionRate = _generator.ProductionRate;
 
@@ -94,10 +98,16 @@ namespace FNPlugin.Resources
         private bool _backgroundReady;
         private bool _backgroundErrorLogged;
 
+        private TrialOutput _trial;
+
+        /// <summary>Field trials: what the factory stored on this loaded vessel, until Homestead takes it (TrialOutput).</summary>
+        public TrialOutput Trial => _trial ?? (_trial = new TrialOutput(this));
+
         public override void OnLoad(ConfigNode node)
         {
             base.OnLoad(node);
             _loadedBackgroundValues = Background.BackgroundSnapshot.CopyBackgroundValues(node);
+            Trial.Load(node);
         }
 
         public override void OnSave(ConfigNode node)
@@ -105,6 +115,7 @@ namespace FNPlugin.Resources
             base.OnSave(node);
             if (HighLogic.LoadedSceneIsFlight)
                 Background.BackgroundSnapshot.Save(this, node, _backgroundReady, _loadedBackgroundValues, SaveBackgroundValues, ref _backgroundErrorLogged);
+            Trial.Save(node);   // empty outside flight: nothing written
         }
 
         /// <summary>Power at the slider and what it makes per second (AntimatterGenerator.Produce).</summary>

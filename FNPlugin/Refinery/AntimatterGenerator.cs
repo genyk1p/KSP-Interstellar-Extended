@@ -60,7 +60,12 @@ namespace FNPlugin.Refinery
             double antimatterUnits = energyProvidedInMegajoules * 1E6 / GameConstants.lightSpeedSquared / 2000 / _antimatterDefinition.density * _efficiency;
 
             _current_rate = -_part.RequestResource(_antimatterDefinition.id, -antimatterUnits, ResourceFlowMode.STAGE_PRIORITY_FLOW);
+            Trial?.Add(TrialProcess, _antimatterDefinition.name, _current_rate);   // units stored
         }
+
+        /// <summary>Field trials: the owner's counter (AntimatterFactory) and the process its output counts under; null — not counted.</summary>
+        public TrialOutput Trial;
+        public string TrialProcess;
 
         public override void UpdateFrame(double rateMultiplier, double powerFraction, double productionModifier, bool allowOverflow, double fixedDeltaTime, bool isStartup = false)
         {

@@ -308,6 +308,16 @@ commit `3b495342` (upstream master on 2026-10-31).
 - No free maintenance on EVA (the main project's todo/eng-tz.md, E6g; servicing these parts is left to the main
   project's colony mod, not written yet): the "Replace Emitters" (beam generator wear), "Perform Maintenance" (telescope) and "Reload Ignitors" buttons
   are hidden; reloading ignitors no longer goes on after its "vessel must be landed" message.
+- Output counter for the main project's field trials (todo/trials-tz.md, Т5 б; read by its colony mod Homestead by name,
+  nothing else uses it): `Refinery/TrialOutput` counts the units of each resource that refinery activities and the
+  metallic hydrogen and antimatter factories actually stored, by process (the activity's class name or the factory's).
+  Loaded: the controller's or factory's own counter (every `RefineryResources.RequestResource` with a negative demand
+  counts what it stored; `MetallicHydrogenFactory.Produce`, `AntimatterGenerator.Produce`), kept in the module's node as
+  `trialOut = process/resource=units;…`; unloaded: Kerbalism's background step adds what the ledger stored to that value
+  at commit (refinery activities; the two factories under their module name). `TrialOutput.Drain(Vessel, sink)` hands
+  everything stored since the last call over and clears it; `TrialOutput.Counts(process)` (not the spent fuel reprocessor
+  and the resource generator: their output bypasses the counter). Without a reader the values stay in the save, a few
+  numbers per module.
 
 ## Merged upstream after 1.29.6 and not released (included here)
 
