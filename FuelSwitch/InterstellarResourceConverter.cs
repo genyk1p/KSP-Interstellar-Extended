@@ -16,7 +16,16 @@ namespace InterstellarFuelSwitch
         public double conversionRatio;
     }
 
-    class InterstellarEquilibrium : InterstellarResourceConverter  { }
+    class InterstellarEquilibrium : InterstellarResourceConverter
+    {
+        // Kerbalism looks BackgroundUpdate up on the exact module class (static methods are not inherited by reflection)
+        // ReSharper disable once UnusedMember.Global - called by Kerbalism through reflection
+        public new static string BackgroundUpdate(Vessel v, ProtoPartSnapshot part_snapshot, ProtoPartModuleSnapshot module_snapshot,
+            PartModule proto_part_module, Part proto_part, Dictionary<string, double> availableResources,
+            List<KeyValuePair<string, double>> resourceChangeRequest, double elapsed_s) =>
+            ConverterBackground.Step(proto_part_module as InterstellarResourceConverter, v, part_snapshot, module_snapshot,
+                availableResources, resourceChangeRequest, elapsed_s);
+    }
 
     class InterstellarResourceConverter : PartModule
     {
@@ -462,6 +471,64 @@ namespace InterstellarFuelSwitch
         {
             return "Primary: " + primaryResourceNames + "\n" + "Secondary: " + secondaryResourceNames ;
         }
+
+        [NonSerialized] private ConverterBackground.Config _backgroundConfig;
+
+        /// <summary>
+        /// The numbers the background step uses (built once from the config fields; on a prefab OnStart never runs). On a
+        /// flight module (OnSave) TweakScale may have scaled the powers: only names and flags are used there.
+        /// </summary>
+        internal ConverterBackground.Config BackgroundConfig => _backgroundConfig ?? (_backgroundConfig = ConverterBackground.Build(this));
+
+        /// <summary>The crossfeed list of the last save or load, written again while the part's crossfeed set is not built.</summary>
+        [NonSerialized] private string _lastCrossfeed;
+        private static bool _onSaveErrorLogged;
+
+        public override void OnLoad(ConfigNode node)
+        {
+            base.OnLoad(node);
+            if (node != null && node.HasValue(ConverterBackground.CrossfeedKey))
+                _lastCrossfeed = node.GetValue(ConverterBackground.CrossfeedKey);
+        }
+
+        /// <summary>
+        /// In flight, a converter that acts writes the parts of its crossfeed set holding its resources, so that in the
+        /// background it reads the same tanks (see ConverterBackground).
+        /// </summary>
+        public override void OnSave(ConfigNode node)
+        {
+            base.OnSave(node);
+            try
+            {
+                if (!HighLogic.LoadedSceneIsFlight || vessel == null || part == null || hasNullDefinitions || convertPercentage == 0
+                    || primaryResources == null || secondaryResources == null)
+                    return;
+                var cfg = BackgroundConfig;
+                if (cfg == null || !cfg.Runs || !cfg.NeedsCrossfeed)
+                    return;
+                if (requiresPrimaryLocalInFlight && !part.Resources.Contains(cfg.Primary))
+                    return;
+                ConverterBackground.SaveCrossfeed(this, node, cfg.Primary, cfg.Secondary, ref _lastCrossfeed);
+            }
+            catch (Exception e)
+            {
+                // every converter module of every tank saves: one line for the game session is enough
+                if (!_onSaveErrorLogged)
+                {
+                    _onSaveErrorLogged = true;
+                    UnityEngine.Debug.LogError("[IFS] resource converter OnSave failed (part " + (part != null ? part.partInfo?.name : "?")
+                        + "; further OnSave failures are not logged): " + e);
+                }
+            }
+        }
+
+        /// <summary>Kerbalism, unloaded vessel, every background step (see ConverterBackground).</summary>
+        // ReSharper disable once UnusedMember.Global - called by Kerbalism through reflection
+        public static string BackgroundUpdate(Vessel v, ProtoPartSnapshot part_snapshot, ProtoPartModuleSnapshot module_snapshot,
+            PartModule proto_part_module, Part proto_part, Dictionary<string, double> availableResources,
+            List<KeyValuePair<string, double>> resourceChangeRequest, double elapsed_s) =>
+            ConverterBackground.Step(proto_part_module as InterstellarResourceConverter, v, part_snapshot, module_snapshot,
+                availableResources, resourceChangeRequest, elapsed_s);
 
         /// <summary>
         /// Call on on offline vessel to process Resource Converter

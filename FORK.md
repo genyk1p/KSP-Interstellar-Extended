@@ -221,9 +221,40 @@ commit `3b495342` (upstream master on 2026-10-31).
   molten salt reactor had `UI_Label` controls there (cause not found); the NullReferenceException aborted OnStart and
   the reactor threw on every FixedUpdate.
 - `build.ps1 -Deploy -NoBuild`: install the last build only (used by the MCP tool restart_game). The deploy installs
-  `GameData/WarpPlugin` and the two DLLs only; InterstellarFuelSwitch and PhotonSail in the game are the CKAN ones. It
-  copies over the installed WarpPlugin and never deletes: a file removed or renamed in the fork stays in the game
-  (e.g. `Parts/FuelTank/CrashPad`) until deleted by hand.
+  `GameData/WarpPlugin`, the two DLLs and, since 2026-11-29, `InterstellarFuelSwitch.dll` (below); the IFS configs,
+  models and localization and PhotonSail in the game are the CKAN ones. It copies over the installed WarpPlugin and
+  never deletes: a file removed or renamed in the fork stays in the game (e.g. `Parts/FuelTank/CrashPad`) until deleted
+  by hand.
+- InterstellarFuelSwitch built from the fork (2026-11-29): the CKAN 3.30.0 DLL is byte-identical to the binary
+  upstream committed in `8eaefb39` ("removed MiniAVC", the version bump to 3.30.0), and `FuelSwitch/` has no upstream
+  change between it and the fork base `3b495342`, so the fork's build is that release plus the fork's edits. The first
+  deploy keeps the CKAN DLL as `save_backups/InterstellarFuelSwitch.dll.3.30.0` (roll back: copy it over
+  `GameData/InterstellarFuelSwitch/Plugins/InterstellarFuelSwitch.dll`; the deploy also overwrote the .pdb, which only
+  shifts stack-trace line numbers). Reinstalling the same 3.30.0 through CKAN puts the CKAN DLL back: then
+  `build.ps1 -Deploy` again. An IFS upgrade is different: the fork's DLL is built from 3.30.0 source and would not match
+  the new configs — merge upstream's `FuelSwitch/` changes first (and renew the backup), or keep IFS held in CKAN.
+- Resource converter in the background (the main project's todo/ifs-converter-background-tz.md;
+  `FuelSwitch/ConverterBackground.cs`, `FuelSwitch/Background/ConverterStep.cs`, tested in `Background.Tests`):
+  `InterstellarResourceConverter` (the liquid ↔ gas slider of IFS and KSPIE tanks) also runs on an unloaded vessel, in
+  Kerbalism's background step (static `BackgroundUpdate`, declared again on `InterstellarEquilibrium`). Upstream it
+  ran only in FixedUpdate: an unloaded station's gas was not refilled from its liquid. The step keeps the share the
+  slider sets, as FixedUpdate does, but over the whole step at once (no overshoot or swing on long steps), at most the
+  full-power rate × step, and pays the energy FixedUpdate bills per unit (maxPowerPrimary × multiplier / rate — the
+  configured kJ per kg when maxPowerPrimary = maxPowerSecondary and the multiplier is 1, true for every module the
+  background runs) out of the charge stored at the step's start only, less what the converters of the same step have
+  claimed: no conversion on credit (Kerbalism's own processes of that step then see the battery after the converters'
+  share). It reads the tanks the loaded part reads — the crossfeed set for crossfeed-bound
+  resources (the liquids), recorded by `OnSave` in flight as `bgCrossfeedParts`; a vessel saved by an older build uses
+  all its parts for them until it is loaded once — and moves the liquid and the gas in those snapshot tanks directly,
+  so the converters of a step see each other's work; the energy is a Kerbalism request. No catch-up on load. Not run
+  in the background: pairs with an energy resource (ElectricCharge, Megajoules, KilowattHour, WasteHeat) or intake
+  air, and converters with more than one resource on a side (none in the build). The loaded FixedUpdate is
+  unchanged, including two upstream quirks the background does not copy: a tick with less stored charge than its
+  transfer needs pays only what is stored and still converts in full (the request is capped at the stored charge
+  before the received / requested ratio is taken; only zero charge stops it), and the source left over when the target
+  is full is drawn again instead of returned (both directions).
+  The rate cap is the prefab's: a TweakScaled tank (both powers scaled alike) is capped at the default size's rate in
+  the background, at the same charge per kg.
 - `GameData/WarpPlugin/Localization/Fields/ru.cfg`: Russian strings for the fork's additions.
 - `GameData/WarpPlugin/Plugins/Interstellar.dll` and `GameData/Interstellar_Redist.dll` rebuilt from this source
   (upstream's committed binaries are the 1.29.6 ones). Both must be installed together: the new Interstellar.dll

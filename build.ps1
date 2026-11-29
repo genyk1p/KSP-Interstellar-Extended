@@ -35,7 +35,8 @@ if (-not $NoBuild) {
     dotnet msbuild (Join-Path $root 'WarpPlugin.sln') -p:Configuration=Release "-p:TargetFrameworkRootPath=$refRoot" -v:m -nologo
     if ($LASTEXITCODE -ne 0) { throw 'build failed' }
 }
-foreach ($dll in 'FNPlugin\bin\Release\Interstellar.dll', 'Redist\bin\Release\Interstellar_Redist.dll') {
+foreach ($dll in 'FNPlugin\bin\Release\Interstellar.dll', 'Redist\bin\Release\Interstellar_Redist.dll',
+                 'FuelSwitch\bin\Release\InterstellarFuelSwitch.dll') {
     if (-not (Test-Path (Join-Path $root $dll))) { throw "not built: $dll" }
 }
 
@@ -43,6 +44,17 @@ if ($Deploy) {
     if (Get-Process KSP_x64 -ErrorAction SilentlyContinue) { throw 'KSP is running: the DLLs are locked' }
     $gd = Join-Path $Ksp 'GameData'
     $gameWarp = Join-Path $gd 'WarpPlugin'
+
+    # InterstellarFuelSwitch.dll is deployed too (below), built from the fork's 3.30.0 source: refuse before copying
+    # anything when the installed IFS is missing or another version (a CKAN upgrade — merge upstream first, FORK.md).
+    $ifsPlugins = Join-Path $gd 'InterstellarFuelSwitch\Plugins'
+    $ifsVersionFile = Join-Path $ifsPlugins 'InterstellarFuelSwitch.version'
+    if (-not (Test-Path $ifsVersionFile)) { throw "InterstellarFuelSwitch is not installed: $ifsVersionFile" }
+    $ifsV = (Get-Content $ifsVersionFile -Raw | ConvertFrom-Json).VERSION
+    $ifsVersion = "$($ifsV.MAJOR).$($ifsV.MINOR).$($ifsV.PATCH)"
+    if ($ifsVersion -ne '3.30.0') {
+        throw "installed InterstellarFuelSwitch is $ifsVersion, the fork's FuelSwitch source is 3.30.0: merge upstream before deploying (FORK.md)"
+    }
 
     # First deploy: keep the CKAN-installed WarpPlugin (release 1.29.6) to roll back to.
     $backup = $Backup
@@ -65,6 +77,17 @@ if ($Deploy) {
         if (-not (Test-Path $redistBackup)) { Copy-Item (Join-Path $gd 'Interstellar_Redist.dll') $redistBackup }
     }
     Copy-Item (Join-Path $root 'Redist\bin\Release\Interstellar_Redist.dll') $gd -Force
+
+    # InterstellarFuelSwitch: only its DLL comes from the fork (the background resource converter); its configs, models
+    # and localization stay the CKAN-installed ones (3.30.0, the version the fork's source is). The CKAN-installed DLL
+    # (byte-identical to upstream's committed 3.30.0 binary) is kept once in save_backups to roll back to; the .pdb is
+    # overwritten without a backup. The version check is at the top of this block.
+    $ifsBackup = Join-Path $backup '..\InterstellarFuelSwitch.dll.3.30.0'
+    if ((Test-Path (Join-Path $ifsPlugins 'InterstellarFuelSwitch.dll')) -and -not (Test-Path $ifsBackup)) {
+        Copy-Item (Join-Path $ifsPlugins 'InterstellarFuelSwitch.dll') $ifsBackup
+    }
+    Copy-Item (Join-Path $root 'FuelSwitch\bin\Release\InterstellarFuelSwitch.dll') $ifsPlugins -Force
+    Copy-Item (Join-Path $root 'FuelSwitch\bin\Release\InterstellarFuelSwitch.pdb') $ifsPlugins -Force
 
     # Module Manager must re-run the patches.
     Remove-Item (Join-Path $gd 'ModuleManager.ConfigCache'), (Join-Path $gd 'ModuleManager.ConfigSHA'), (Join-Path $gd 'ModuleManager.Physics'), (Join-Path $gd 'ModuleManager.TechTree') -ErrorAction SilentlyContinue
