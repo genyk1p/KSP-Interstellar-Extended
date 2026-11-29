@@ -765,6 +765,11 @@ namespace InterstellarFuelSwitch
             if (HighLogic.LoadedSceneIsEditor || calledByPlayer || forceTankSelectionDurringFlight)
             {
                 currentPart.Resources.Clear();
+                // The stock simulation list (SimulationResources, what the stock Δv weighs) is cleared too: SetupSimulationResources
+                // keeps a list that exists, and AddResource below only adds or updates its rows, so a resource of the previous setup
+                // stayed in it for good (ClaudeKSP todo/ifs-sim-resources-tz.md: a CDT2505 switched LFO -> HydroOxi kept LiquidFuel
+                // 4320, 21.6 t, and the stock Δv showed 2118 instead of 4952 m/s). AddResource refills both lists from the new setup.
+                currentPart.SimulationResources?.Clear();
 
                 currentPart.SetupSimulationResources();
                 GameEvents.onPartResourceListChange.Fire(currentPart);

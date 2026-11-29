@@ -378,6 +378,11 @@ commit `3b495342` (upstream master on 2026-10-31).
   - Russian texts of the warp-stop messages (`#LOC_KSPIE_ModuleEnginesWarp_PostMsg1..3`); the "not facing" message of
     `VesselExtension.PersistHeading` was hard-coded English — now `#LOC_KSPIE_PersistHeading_NotFacing` with the SAS
     mode name (`#LOC_KSPIE_PersistHeading_<mode>`), English text unchanged.
+- InterstellarFuelSwitch tank switch and the stock Δv (the main project's todo/ifs-sim-resources-tz.md, 2026-11-29): switching a
+  tank's setup (`AssignResourcesToPart`, editor or player) now clears the part's `SimulationResources` together with `Resources`.
+  Before, the stock simulation list kept a row of every resource the part ever had (`SetupSimulationResources` keeps a list that
+  exists, `AddResource` only adds or updates rows), so the stock Δv weighed fuel the tank no longer holds (a CDT2505 switched
+  LFO → HydroOxi: +21.6 t of LiquidFuel, 2118 instead of 4952 m/s). B9PartSwitch keeps the list right by itself (checked).
 
 ## Merged upstream after 1.29.6 and not released (included here)
 
