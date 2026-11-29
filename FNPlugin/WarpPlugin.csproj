@@ -167,6 +167,7 @@
     <Compile Include="Propulsion\ExtendedPropellant.cs" />
     <Compile Include="Propulsion\FusionECU2.cs" />
     <Compile Include="Propulsion\ModuleEnginesWarp.cs" />
+    <Compile Include="Propulsion\Core\PlannerEngineRates.cs" />
     <Compile Include="Propulsion\RailsWear.cs" />
     <Compile Include="Depricated\FNModuleRCSFX.cs" />
     <Compile Include="Depricated\FNRCSSounds.cs" />

@@ -1,5 +1,7 @@
 ﻿using System;
+using System.Collections.Generic;
 using FNPlugin.Extensions;
+using FNPlugin.Propulsion.Core;
 using KSP.Localization;
 using UnityEngine;
 
@@ -35,6 +37,13 @@ namespace FNPlugin.Propulsion
 
         [KSPField] public double massDelta;
         [KSPField] public double deltaV;
+
+        /// <summary>
+        /// Set by a patch that puts this module in place of a stock ModuleEnginesFX (ClaudeKSP local modification № 29,
+        /// GameData/zzz_IonWarpThrust: the stock ion engine): the Kerbalism planner then counts the engine's propellants as it
+        /// did for the stock module (<see cref="PlannerUpdate"/>). Off for KSPI's own engines, which the planner never counted.
+        /// </summary>
+        [KSPField] public bool plannerAsStockEngine;
 
         [KSPField(guiActive = false, guiName = "#LOC_KSPIE_ModuleEnginesWarp_MassFlow")]//Mass Flow
         public double requestedFlow;
@@ -383,6 +392,35 @@ namespace FNPlugin.Propulsion
         private bool IsPositiveValidNumber(double variable)
         {
             return !double.IsNaN(variable) && !double.IsInfinity(variable) && variable > 0;
+        }
+
+        /// <summary>
+        /// Kerbalism's planner API, found by name and signature: in the editor Kerbalism calls it for every enabled module
+        /// that has it, on parts whose planner toggle is on. Kerbalism's planner counts engines only by module name
+        /// (ModuleEngines, ModuleEnginesFX), so without this method a ModuleEnginesWarp is skipped; with it, a module whose
+        /// patch set <see cref="plannerAsStockEngine"/> consumes what the stock module did (PlannerEngineRates), and every
+        /// other one adds nothing — as before. The returned name is Kerbalism's category of the consumption.
+        /// </summary>
+        public string PlannerUpdate(List<KeyValuePair<string, double>> resources, CelestialBody body, Dictionary<string, double> environment)
+        {
+            if (!plannerAsStockEngine || propellants == null)
+                return PlannerEngineRates.Category;
+
+            var list = new List<PlannerPropellant>(propellants.Count);
+            float electricMaxFuelFlow = 0;
+            foreach (var p in propellants)
+            {
+                bool isElectric = p.id == PartResourceLibrary.ElectricityHashcode;
+                if (isElectric)
+                    electricMaxFuelFlow = getMaxFuelFlow(p);
+                var definition = PartResourceLibrary.Instance.GetDefinition(p.name);
+                list.Add(new PlannerPropellant(p.name, p.ratio, definition != null ? definition.density : 0f, isElectric));
+            }
+            float ispVacuum = atmosphereCurve != null ? atmosphereCurve.Evaluate(0f) : 0f;
+
+            foreach (var rate in PlannerEngineRates.Compute(list, maxThrust, ispVacuum, thrustPercentage, electricMaxFuelFlow))
+                resources.Add(new KeyValuePair<string, double>(rate.Key, -rate.Value));
+            return PlannerEngineRates.Category;
         }
 
         // Format thrust into mN, N, kN

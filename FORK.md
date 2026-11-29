@@ -368,6 +368,16 @@ commit `3b495342` (upstream master on 2026-10-31).
   everything stored since the last call over and clears it; `TrialOutput.Counts(process)` (not the spent fuel reprocessor
   and the resource generator: their output bypasses the counter). Without a reader the values stay in the save, a few
   numbers per module.
+- `ModuleEnginesWarp` for a stock engine (the main project's todo/ion-warp-thrust-tz.md, 2026-11-29: its patch
+  `zzz_IonWarpThrust` turns the stock ion engine's ModuleEnginesFX into this module, so it thrusts on rails warp):
+  - Kerbalism's planner counts engines only by module name (ModuleEngines, ModuleEnginesFX) and skipped every
+    ModuleEnginesWarp. `PlannerUpdate` (Kerbalism's planner API, found by name) gives a module with
+    `plannerAsStockEngine = true` the stock numbers back (`Propulsion/Core/PlannerEngineRates`, a copy of Kerbalism
+    3.43's ConsumeEnginePropellants; tested in Background.Tests); without the flag (KSPI's own engines) it adds nothing,
+    as before;
+  - Russian texts of the warp-stop messages (`#LOC_KSPIE_ModuleEnginesWarp_PostMsg1..3`); the "not facing" message of
+    `VesselExtension.PersistHeading` was hard-coded English — now `#LOC_KSPIE_PersistHeading_NotFacing` with the SAS
+    mode name (`#LOC_KSPIE_PersistHeading_<mode>`), English text unchanged.
 
 ## Merged upstream after 1.29.6 and not released (included here)
 

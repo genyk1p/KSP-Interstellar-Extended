@@ -1,4 +1,5 @@
 ﻿using System;
+using KSP.Localization;
 using UnityEngine;
 
 namespace FNPlugin.Extensions
@@ -80,8 +81,10 @@ namespace FNPlugin.Extensions
             }
             else
             {
+                // only the SAS modes with a direction (the switch above) get here; each has #LOC_KSPIE_PersistHeading_<mode>
                 var directionName = Enum.GetName(typeof(VesselAutopilot.AutopilotMode), vessel.Autopilot.Mode);
-                var message = "Persistent Thrust stopped - vessel is not facing " + directionName;
+                var message = Localizer.Format("#LOC_KSPIE_PersistHeading_NotFacing",
+                    Localizer.Format("#LOC_KSPIE_PersistHeading_" + directionName)); //"Persistent Thrust stopped - vessel is not facing <mode>"
                 ScreenMessages.PostScreenMessage(message, 5, ScreenMessageStyle.UPPER_CENTER);
                 Debug.Log("[KSPI]: " + message);
                 TimeWarp.SetRate(0, true);
