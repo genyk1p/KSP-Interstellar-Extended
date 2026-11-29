@@ -89,6 +89,11 @@ namespace FNPlugin.Propulsion
         // Are we transitioning from timewarp to realtime?
         private bool _warpToReal;
 
+        // The last physics step on rails pushed the vessel (orbit.Perturb), and the plume's power for it: DeactivateLoopingFX
+        // keeps the engine's effects lit then (ClaudeKSP todo/ion-warp-thrust-tz.md, Д1).
+        private bool _railsPushed;
+        private float _railsPower;
+
         public void VesselChangedSoi()
         {
             _vesselChangedSoiCountdown = 10;
@@ -267,6 +272,11 @@ namespace FNPlugin.Propulsion
             if (_vesselChangedSoiCountdown > 0)
                 _vesselChangedSoiCountdown--;
 
+            // Lit again only by a step that pushes (below); every other way out of this method leaves the plume to the stock code.
+            // (A module switched off is not called at all — Part calls OnFixedUpdate of enabled modules only — so the plume
+            // also checks isEnabled itself, DeactivateLoopingFX.)
+            _railsPushed = false;
+
             if (FlightGlobals.fetch == null || !isEnabled) return;
 
             UpdateFuelFactors();
@@ -355,6 +365,8 @@ namespace FNPlugin.Propulsion
                         deltaV = _realIsp * PhysicsGlobals.GravitationalAcceleration * massDelta; // Delta V from burn
                         vessel.orbit.Perturb(deltaV * _engineThrustTransformUp, Planetarium.GetUniversalTime()); // Update vessel orbit
                         RailsWear.Add(part, TimeWarp.fixedDeltaTime);   // Э4: the burn on rails wears the engine's failure node
+                        _railsPushed = true;
+                        _railsPower = maxThrust > 0 ? Mathf.Clamp01((float)(_thrustPersistent * fuelRatio / maxThrust)) : 0;
 
                         if (fuelRatio < 0.999)
                         {
@@ -387,6 +399,32 @@ namespace FNPlugin.Propulsion
 
             // Update display numbers
             thrust_d = _thrustPersistent;
+        }
+
+        /// <summary>
+        /// The plume while the engine pushes on rails (ClaudeKSP todo/ion-warp-thrust-tz.md, Д1: the player took the dark ion
+        /// engine for a stopped one). Stock ModuleEngines.FixedUpdate puts out the looping effects on every physics step of a
+        /// warp (TimeWarping → this method) and returns before FXUpdate. Lighting them again later in the frame is no good:
+        /// a particle emitter (KSPParticleEmitter.Update) emits only if «emit» is on during its Update, and the next physics
+        /// step had put it out by then (tried with LateUpdate in the game: no plume). So while the last step on rails really
+        /// pushed (orbit.Perturb), the effects are lit here instead of put out, as ModuleEnginesFX.FXUpdate lights them on ×1:
+        /// spool and running by the throttle, power by the thrust's share of the maximum. Only an engine still ignited, not
+        /// flamed out and enabled: the flag may be a step old (the stock FixedUpdate and this module's OnFixedUpdate run in
+        /// no fixed order), and Kerbalism's engine failures (KEF Apply) call this right after shutting a broken engine down.
+        /// No SAS or not aligned, no fuel, warp over, shutdown — the stock behaviour. The throttle cannot stop it: on rails
+        /// the stock FixedUpdate never reads a new throttle, the push (and so the plume) keeps the last one from ×1; X
+        /// (OnUpdate) drops the warp. The looping sound of the effect plays too.
+        /// </summary>
+        public override void DeactivateLoopingFX()
+        {
+            if (_railsPushed && EngineIgnited && !flameout && isEnabled && vessel != null && vessel.packed)
+            {
+                part.Effect(spoolEffectName, currentThrottle);
+                part.Effect(runningEffectName, currentThrottle);
+                part.Effect(powerEffectName, _railsPower);
+                return;
+            }
+            base.DeactivateLoopingFX();
         }
 
         private bool IsPositiveValidNumber(double variable)

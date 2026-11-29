@@ -377,7 +377,12 @@ commit `3b495342` (upstream master on 2026-10-31).
     as before;
   - Russian texts of the warp-stop messages (`#LOC_KSPIE_ModuleEnginesWarp_PostMsg1..3`); the "not facing" message of
     `VesselExtension.PersistHeading` was hard-coded English — now `#LOC_KSPIE_PersistHeading_NotFacing` with the SAS
-    mode name (`#LOC_KSPIE_PersistHeading_<mode>`), English text unchanged.
+    mode name (`#LOC_KSPIE_PersistHeading_<mode>`), English text unchanged;
+  - the plume on rails (todo/ion-warp-thrust-tz.md, Д1, 2026-11-30: the player took the dark ion engine for a stopped one):
+    stock ModuleEngines.FixedUpdate puts out the looping effects on every physics step of a rails warp (TimeWarping →
+    DeactivateLoopingFX). ModuleEnginesWarp overrides `DeactivateLoopingFX`: while the last step on rails really pushed
+    (`orbit.Perturb`), it lights the effects as FXUpdate does on ×1 instead of putting them out. Any ModuleEnginesWarp and its
+    derived nozzles get it.
 - InterstellarFuelSwitch tank switch and the stock Δv (the main project's todo/ifs-sim-resources-tz.md, 2026-11-29): switching a
   tank's setup (`AssignResourcesToPart`, editor or player) now clears the part's `SimulationResources` together with `Resources`.
   Before, the stock simulation list kept a row of every resource the part ever had (`SetupSimulationResources` keeps a list that
