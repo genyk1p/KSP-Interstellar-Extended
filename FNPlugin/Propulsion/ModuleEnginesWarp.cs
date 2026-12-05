@@ -325,7 +325,11 @@ namespace FNPlugin.Propulsion
                 // only persist thrust if active and non zero throttle or significant thrust
                 if (getIgnitionState && (currentThrottle > 0 || _thrustPersistent > 0.0000005))
                 {
-                    _ratioHeadingVersusRequest = vessel.PersistHeading(_vesselChangedSoiCountdown > 0, _ratioHeadingVersusRequest == 1);
+                    // not facing (or no SAS) stops the warp with a message from the first steps on rails too: with
+                    // "_ratioHeadingVersusRequest == 1" (reset to 0 on ×1) a vessel not facing from the start warped on
+                    // silently without thrust (ClaudeKSP todo/ion-warp-root-heading-tz.md); PersistHeading itself skips
+                    // the packed frames of a vessel loading at ×1
+                    _ratioHeadingVersusRequest = vessel.PersistHeading(_vesselChangedSoiCountdown > 0, canDropOutOfTimeWarp: true);
                     if (_ratioHeadingVersusRequest != 1)
                         return;
 
@@ -347,10 +351,7 @@ namespace FNPlugin.Propulsion
                     double persistentThrustDot = Vector3d.Dot(_engineThrustTransformUp, vessel.obt_velocity);
                     if (persistentThrustDot < 0 && (vessel.obt_velocity.magnitude <= deltaV * 2))
                     {
-                        var message = Localizer.Format("#LOC_KSPIE_ModuleEnginesWarp_PostMsg1");//"Thrust warp stopped - orbital speed too low"
-                        ScreenMessages.PostScreenMessage(message, 5, ScreenMessageStyle.UPPER_CENTER);
-                        Debug.Log("[KSPI]: " + message);
-                        TimeWarp.SetRate(0, true);
+                        VesselExtension.StopThrustWarp(Localizer.Format("#LOC_KSPIE_ModuleEnginesWarp_PostMsg1"));//"Thrust warp stopped - orbital speed too low"
                         return;
                     }
 
@@ -368,27 +369,17 @@ namespace FNPlugin.Propulsion
                         _railsPushed = true;
                         _railsPower = maxThrust > 0 ? Mathf.Clamp01((float)(_thrustPersistent * fuelRatio / maxThrust)) : 0;
 
+                        // return to realtime (and cancel the stock "warp to", which would raise the rate again)
                         if (fuelRatio < 0.999)
-                        {
-                            var message = Localizer.Format("#LOC_KSPIE_ModuleEnginesWarp_PostMsg2");//"Thrust warp stopped - running out of propellant"
-                            Debug.Log("[KSPI]: " + message);
-                            ScreenMessages.PostScreenMessage(message, 5, ScreenMessageStyle.UPPER_CENTER);
-                            // Return to realtime
-                            TimeWarp.SetRate(0, true);
-                        }
+                            VesselExtension.StopThrustWarp(Localizer.Format("#LOC_KSPIE_ModuleEnginesWarp_PostMsg2"));//"Thrust warp stopped - running out of propellant"
                     }
                     else if (demandMass > 0)
-                    {
-                        var message = Localizer.Format("#LOC_KSPIE_ModuleEnginesWarp_PostMsg3");//"Thrust warp stopped - propellant depleted"
-                        Debug.Log("[KSPI]: " + message);
-                        ScreenMessages.PostScreenMessage(message, 5, ScreenMessageStyle.UPPER_CENTER);
-                        // Return to realtime
-                        TimeWarp.SetRate(0, true);
-                    }
+                        VesselExtension.StopThrustWarp(Localizer.Format("#LOC_KSPIE_ModuleEnginesWarp_PostMsg3"));//"Thrust warp stopped - propellant depleted"
                 }
                 else
                 {
-                    _ratioHeadingVersusRequest = vessel.PersistHeading(_vesselChangedSoiCountdown > 0);
+                    // an engine that does not push keeps the heading but never stops the warp
+                    _ratioHeadingVersusRequest = vessel.PersistHeading(_vesselChangedSoiCountdown > 0, canDropOutOfTimeWarp: false);
 
                     _thrustPersistent = 0;
                     requestedFlow = 0;

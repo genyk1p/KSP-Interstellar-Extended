@@ -837,7 +837,8 @@ namespace FNPlugin.Propulsion
 
                     thrust_d = calculated_thrust;
 
-                    ratioHeadingVersusRequest = vessel.PersistHeading(_vesselChangedSioCountdown > 0, ratioHeadingVersusRequest == 1);
+                    // stops the warp with a message from the first steps on rails too (see ModuleEnginesWarp.OnFixedUpdate)
+                    ratioHeadingVersusRequest = vessel.PersistHeading(_vesselChangedSioCountdown > 0, canDropOutOfTimeWarp: true);
 
                     // ReSharper disable once CompareOfFloatsByEqualityOperator
                     if (ratioHeadingVersusRequest == 1)

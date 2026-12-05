@@ -1082,13 +1082,11 @@ namespace FNPlugin.Propulsion
                 else
                     PersistentThrust(realFixedDeltaTime, _universalTime, part.transform.up, vessel.totalMass);
 
-                if (fuelRatio < 0.999)
+                // fuelRatio is set only by a step that pushed: a vessel not facing (PersistentThrust returned before
+                // CollectFuel) kept a stale one — 0 before the first push — and got a false "propellant depleted"
+                if (ratioHeadingVersusRequest == 1 && fuelRatio < 0.999)
                 {
-                    var message = (fuelRatio <= 0) ? Localizer.Format("#LOC_KSPIE_DeadalusEngineController_PostMsg2") : Localizer.Format("#LOC_KSPIE_DeadalusEngineController_PostMsg3");//"Thrust warp stopped - propellant depleted" : "Thrust warp stopped - running out of propellant"
-                    Debug.Log("[KSPI]: " + message);
-                    ScreenMessages.PostScreenMessage(message, 5, ScreenMessageStyle.UPPER_CENTER);
-                    // Return to realtime
-                    TimeWarp.SetRate(0, true);
+                    VesselExtension.StopThrustWarp((fuelRatio <= 0) ? Localizer.Format("#LOC_KSPIE_DeadalusEngineController_PostMsg2") : Localizer.Format("#LOC_KSPIE_DeadalusEngineController_PostMsg3"));//"Thrust warp stopped - propellant depleted" : "Thrust warp stopped - running out of propellant"
                 }
 
                 if (!string.IsNullOrEmpty(effectName))
@@ -1098,7 +1096,8 @@ namespace FNPlugin.Propulsion
             {
                 ProcessPowerAndWasteHeat(0);
 
-                ratioHeadingVersusRequest = vessel.PersistHeading(_vesselChangedSioCountdown > 0, ratioHeadingVersusRequest == 1);
+                // an engine that does not push keeps the heading but never stops the warp (as in ModuleEnginesWarp)
+                ratioHeadingVersusRequest = vessel.PersistHeading(_vesselChangedSioCountdown > 0, canDropOutOfTimeWarp: false);
 
                 if (!string.IsNullOrEmpty(effectName))
                     part.Effect(effectName, 0, -1);
@@ -1149,7 +1148,8 @@ namespace FNPlugin.Propulsion
 
         private void PersistentThrust(double fixedDeltaTime, double modifiedUniversalTime, Vector3d thrustVector, double vesselMass)
         {
-            ratioHeadingVersusRequest = vessel.PersistHeading(_vesselChangedSioCountdown > 0, ratioHeadingVersusRequest == 1);
+            // stops the warp with a message from the first steps on rails too (see ModuleEnginesWarp.OnFixedUpdate)
+            ratioHeadingVersusRequest = vessel.PersistHeading(_vesselChangedSioCountdown > 0, canDropOutOfTimeWarp: true);
             if (ratioHeadingVersusRequest != 1)
             {
                 Debug.Log("[KSPI]: " + "quit persistent heading: " + ratioHeadingVersusRequest);
