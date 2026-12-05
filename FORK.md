@@ -401,6 +401,21 @@ commit `3b495342` (upstream master on 2026-10-31).
     DeactivateLoopingFX). ModuleEnginesWarp overrides `DeactivateLoopingFX`: while the last step on rails really pushed
     (`orbit.Perturb`), it lights the effects as FXUpdate does on ×1 instead of putting them out. Any ModuleEnginesWarp and its
     derived nozzles get it.
+- `VesselExtension.PersistHeading`, the heading held on rails by every persistent-thrust engine (the main project's
+  todo/ion-warp-root-heading-tz.md, 2026-12-05, `dee6dea9`): it compared the SAS direction with the ROOT part's up, so a
+  craft whose root faces against the probe (quad coupler, decoupler, re-rooted) silently never pushed on rails, and the
+  forced turn on an SOI change put it engines-first. Now:
+  - facing and turning by `vessel.ReferenceTransform` (what SAS and the navball hold); the requested vector is the one stock
+    SAS holds in the navball's mode (Orbit, Surface, Target — VesselAutopilot.SetAutopilotOrbit/Surface/Target);
+    Target/AntiTarget by the target's transform, as stock (a position target has no orbit — it threw every step);
+  - not facing or SAS off while pushing → message (`#LOC_KSPIE_PersistHeading_NotFacing` / new `_NoSas`) and ×1 from the
+    first steps of the warp (callers that push pass `canDropOutOfTimeWarp: true`; it was `ratio == 1`, reset to 0 on ×1,
+    so a vessel not facing from the start warped on silently). Only the active vessel, only rails (HIGH) warp, one message
+    for all engines; `StopThrustWarp` cancels the stock auto-warp first (it raised the rate again every step) — also used
+    by ModuleEnginesWarp's propellant / low-speed stops and Daedalus' propellant stop;
+  - the tolerance follows the rate the warp is ramping to (it was ~4° instead of ~8° on the way to ×5);
+  - an engine that does not push never stops the warp (ModuleEnginesWarp, Daedalus idle branches); Daedalus checks
+    propellant only after a step that pushed (a stale fuelRatio gave a false "propellant depleted").
 - InterstellarFuelSwitch tank switch and the stock Δv (the main project's todo/ifs-sim-resources-tz.md, 2026-11-29): switching a
   tank's setup (`AssignResourcesToPart`, editor or player) now clears the part's `SimulationResources` together with `Resources`.
   Before, the stock simulation list kept a row of every resource the part ever had (`SetupSimulationResources` keeps a list that
