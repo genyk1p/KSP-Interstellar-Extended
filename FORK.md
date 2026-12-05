@@ -248,13 +248,31 @@ commit `3b495342` (upstream master on 2026-10-31).
   all its parts for them until it is loaded once — and moves the liquid and the gas in those snapshot tanks directly,
   so the converters of a step see each other's work; the energy is a Kerbalism request. No catch-up on load. Not run
   in the background: pairs with an energy resource (ElectricCharge, Megajoules, KilowattHour, WasteHeat) or intake
-  air, and converters with more than one resource on a side (none in the build). The loaded FixedUpdate is
-  unchanged, including two upstream quirks the background does not copy: a tick with less stored charge than its
+  air, and converters with more than one resource on a side (none in the build). The loaded FixedUpdate (used when
+  Kerbalism does not simulate the vessel, see the next item) is unchanged, including two upstream quirks the
+  background does not copy: a tick with less stored charge than its
   transfer needs pays only what is stored and still converts in full (the request is capped at the stored charge
   before the received / requested ratio is taken; only zero charge stops it), and the source left over when the target
   is full is drawn again instead of returned (both directions).
   The rate cap is the prefab's: a TweakScaled tank (both powers scaled alike) is capped at the default size's rate in
   the background, at the same charge per kg.
+- Resource converter on a loaded vessel through Kerbalism (the main project's todo/ifs-converter-loaded-warp-tz.md;
+  `FuelSwitch/ConverterLoaded.cs`, `FuelSwitch/Background/StepTally.cs`, tested in `Background.Tests`): the module's
+  public `ResourceUpdate` (Kerbalism finds it by name and calls it every physics step of a loaded vessel it simulates)
+  reports the converter's rates, and Kerbalism moves the resources. Upstream the loaded converter moved them in
+  FixedUpdate through `part.RequestResource`, production Kerbalism did not account for: above ×1000 Kerbalism stopped
+  the warp («A producer of Ammonia has incoherent behavior at high warp speed»). The step is `ConverterStep`, as in the
+  background, with the loaded module's rates and price (FixedUpdate's, after TweakScale). Kerbalism applies requests
+  to the whole vessel (every tank with flow on), so the share and the room are counted over the whole vessel too, not
+  over the crossfeed set — visible only when the liquid sits in a tank cut off from the converter. The converters of a
+  vessel step see each other's work through `StepTally` (Kerbalism does not update `availableResources` between
+  modules): two tanks of one pair do not pass the share, the gas made never exceeds the room left (Kerbalism clamps each
+  resource on its own, which would lose the mass taken), the stored energy is spent once. While Kerbalism calls it
+  (within the module's last two FixedUpdates) FixedUpdate does not convert and shows Kerbalism's rates in the part
+  window; without Kerbalism, or for the pairs the background does not run, FixedUpdate converts as before. Kerbalism
+  lists the converters (loaded and background) as `#LOC_IFS_ResourceConverter_kerbalismTitle` (en-us and ru in this
+  fork's IFS localization; the IFS of CKAN lacks the key — the main project puts the ru line into
+  `GameData/000_RuOverrides`; without the key, English).
 - `GameData/WarpPlugin/Localization/Fields/ru.cfg`: Russian strings for the fork's additions.
 - `GameData/WarpPlugin/Plugins/Interstellar.dll` and `GameData/Interstellar_Redist.dll` rebuilt from this source
   (upstream's committed binaries are the 1.29.6 ones). Both must be installed together: the new Interstellar.dll

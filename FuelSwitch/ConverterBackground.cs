@@ -3,7 +3,6 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.Text;
 using InterstellarFuelSwitch.Background;
-using KSP.Localization;
 
 namespace InterstellarFuelSwitch
 {
@@ -19,7 +18,8 @@ namespace InterstellarFuelSwitch
     /// The liquid and the gas are moved in those snapshot tanks directly (Kerbalism re-reads snapshot amounts when it syncs
     /// the vessel's resources), so the converters of a step see each other's work, as on a loaded vessel; the energy is a
     /// Kerbalism request, at most the stored charge less what the converters of the same step have claimed. There is no
-    /// catch-up on load and no step on a loaded vessel, so nothing is converted twice.
+    /// catch-up on load, and this background step does not run on a loaded vessel (there ConverterLoaded runs through
+    /// Kerbalism's ResourceUpdate, or FixedUpdate without Kerbalism), so nothing is converted twice.
     ///
     /// Not run here: pairs with an energy resource (ElectricCharge, Megajoules, KilowattHour, WasteHeat — the battery and
     /// KSPIE's power belong to Kerbalism and the KSPIE background power model) or with intake air (made by intakes only on
@@ -141,10 +141,11 @@ namespace InterstellarFuelSwitch
 
         // ---------- background step (unloaded vessel) ----------
 
-        private static string _title;
-
-        /// <summary>Kerbalism's consumer name for the converters' energy (its resource window lists consumers by it).</summary>
-        private static string Title => _title ?? (_title = Localizer.Format("#LOC_IFS_ResourceConverter_groupName"));
+        /// <summary>
+        /// Kerbalism's consumer name for the converters' energy (its resource window lists consumers by it) — the same as on
+        /// a loaded vessel. Was #LOC_IFS_ResourceConverter_groupName, which the ru localization of IFS lacks (the raw key).
+        /// </summary>
+        private static string Title => ConverterLoaded.Title;
 
         private static Guid _tallyVessel;
         private static double _tallyTime = double.NaN;

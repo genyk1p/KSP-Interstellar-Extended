@@ -1,6 +1,7 @@
 ﻿using System;
 using System.Collections.Generic;
 using System.Linq;
+using InterstellarFuelSwitch.Background;
 
 namespace InterstellarFuelSwitch
 {
@@ -270,6 +271,13 @@ namespace InterstellarFuelSwitch
             if (HighLogic.LoadedSceneIsEditor)
                 return;
 
+            _fixedUpdates++;
+            if (KerbalismConverts)
+            {
+                ShowKerbalismRates();
+                return;
+            }
+
             var fixedDeltaTime = (double)(decimal)TimeWarp.fixedDeltaTime;
 
             // only process if we have some meaningfull resource
@@ -470,6 +478,99 @@ namespace InterstellarFuelSwitch
         public override string GetInfo()
         {
             return "Primary: " + primaryResourceNames + "\n" + "Secondary: " + secondaryResourceNames ;
+        }
+
+        // ---------- loaded vessel simulated by Kerbalism (see ConverterLoaded) ----------
+
+        /// <summary>FixedUpdate calls of this module, and the count at Kerbalism's last ResourceUpdate of a pair it runs.</summary>
+        [NonSerialized] private int _fixedUpdates;
+        [NonSerialized] private int _kerbalismAtUpdate = int.MinValue / 2;
+        /// <summary>Rates of Kerbalism's last step, units per second: negative — taken, positive — made.</summary>
+        [NonSerialized] private float _kerbalismPrimaryRate;
+        [NonSerialized] private float _kerbalismSecondaryRate;
+
+        /// <summary>
+        /// Kerbalism converts for this module: it called ResourceUpdate within the last two physics steps of the module
+        /// (the order of Kerbalism's and the module's FixedUpdate within a step is not fixed). It stops calling — Kerbalism
+        /// removed, the vessel no longer simulated — and FixedUpdate converts again from the third step.
+        /// </summary>
+        private bool KerbalismConverts => _fixedUpdates - _kerbalismAtUpdate <= 2;
+
+        /// <summary>
+        /// Kerbalism, loaded vessel, every physics step of the vessel (found by name, as Kerbalism looks it up:
+        /// ResourceUpdateDelegate; no Kerbalism type in the signature). Pairs the background does not run stay in
+        /// FixedUpdate. The step counts as Kerbalism's (FixedUpdate stands aside) only when it went through: on an
+        /// exception FixedUpdate converts as before — Kerbalism does not catch around this call, so nothing may escape
+        /// it (an exception would end Kerbalism's whole physics step, for every vessel).
+        /// </summary>
+        // ReSharper disable once UnusedMember.Global - called by Kerbalism through reflection
+        public string ResourceUpdate(Dictionary<string, double> availableResources, List<KeyValuePair<string, double>> resourceChangeRequest)
+        {
+            try
+            {
+                if (!HighLogic.LoadedSceneIsFlight || hasNullDefinitions || primaryResources == null || secondaryResources == null
+                    || primaryResources.Count != 1 || secondaryResources.Count != 1)
+                    return ConverterLoaded.Title;
+                var cfg = BackgroundConfig;
+                if (cfg == null || !cfg.Runs)
+                    return ConverterLoaded.Title;
+
+                _kerbalismPrimaryRate = 0;
+                _kerbalismSecondaryRate = 0;
+                // FixedUpdate's own gate: the slider at 0, or hidden by Update (no tank of the pair in the part's crossfeed
+                // set, e.g. behind a closed docking port) — the player cannot see or stop it, so nothing is converted
+                if (convertPercentage == 0 || convertPercentageField == null || !convertPercentageField.guiActive
+                    || (requiresPrimaryLocalInFlight && !part.Resources.Contains(cfg.Primary)))
+                {
+                    _kerbalismAtUpdate = _fixedUpdates;
+                    return ConverterLoaded.Title;
+                }
+
+                // FixedUpdate's numbers (OnStart, after TweakScale): the rates, the ratio and the price of a unit
+                var primary = primaryResources[0];
+                var secondary = secondaryResources[0];
+                var pair = new ConverterPair
+                {
+                    SecondaryPerPrimary = secondary.conversionRatio,
+                    PrimaryRate = primary.transferRate,
+                    SecondaryRate = secondary.transferRate,
+                };
+                // Kerbalism's step: it multiplies the rates by TimeWarp.fixedDeltaTime of this FixedUpdate (Kerbalism.elapsed_s)
+                double seconds = TimeWarp.fixedDeltaTime;
+                if (!ConverterLoaded.Step(this, cfg, pair,
+                        ConverterStep.EnergyPerUnit(maxPowerPrimary, primaryConversionEnergyMult, primary.transferRate),
+                        ConverterStep.EnergyPerUnit(maxPowerPrimary, secondaryConversionEnergMult, secondary.transferRate),
+                        seconds, availableResources, resourceChangeRequest, out var plan))
+                    return ConverterLoaded.Title; // failed (logged): not Kerbalism's step, FixedUpdate takes over
+
+                _kerbalismAtUpdate = _fixedUpdates;
+                if (!plan.IsEmpty)
+                {
+                    float taken = -(float)(plan.SourceTaken / seconds);
+                    float made = (float)(plan.TargetMade / seconds);
+                    _kerbalismPrimaryRate = plan.PrimaryToSecondary ? taken : made;
+                    _kerbalismSecondaryRate = plan.PrimaryToSecondary ? made : taken;
+                }
+            }
+            catch (Exception e)
+            {
+                ConverterLoaded.LogFailure("ResourceUpdate", this, e);
+            }
+            return ConverterLoaded.Title;
+        }
+
+        /// <summary>The rate fields of the part window, as FixedUpdate shows them, from Kerbalism's last step.</summary>
+        private void ShowKerbalismRates()
+        {
+            if (!convertPercentageField.guiActive)
+                return;
+            changedFieldCounter++;
+            primaryChange = _kerbalismPrimaryRate;
+            secondaryChange = _kerbalismSecondaryRate;
+            if (primaryChange != 0)
+                changedFieldCounter = 0;
+            primaryChangeField.guiActive = changedFieldCounter < 50;
+            secondaryChangeField.guiActive = secondaryChange != 0;
         }
 
         [NonSerialized] private ConverterBackground.Config _backgroundConfig;
