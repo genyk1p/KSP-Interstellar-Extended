@@ -422,6 +422,12 @@ commit `3b495342` (upstream master on 2026-10-31).
   exists, `AddResource` only adds or updates rows), so the stock Δv weighed fuel the tank no longer holds (a CDT2505 switched
   LFO → HydroOxi: +21.6 t of LiquidFuel, 2118 instead of 4952 m/s). B9PartSwitch keeps the list right by itself (checked).
 
+- Magnetic Scoop (`SolarWindCollector.cs`; the main project's todo/kspie-magnetic-scoop-fix.md, 2026-12-11): planetary hydrogen and
+  helium ions were multiplied by 1e6 as if their curve (`HydrogenIonsPerCubeCm`) were per cm3, though its values are per m3 — 188 t of
+  hydrogen and 94 t of helium per hour in a 1000 km orbit of Kerbin; and those ions, like the interstellar ones, were collected
+  without any power (only the solar wind asked for it). Now 188 g and 94 g per hour at full power, scaled with the power received,
+  zero without it. Drag, solar wind, neutral gas and the power cost are unchanged. A catch-up on load uses the saved power ratio, as before.
+
 ## Merged upstream after 1.29.6 and not released (included here)
 
 | Commit | What |

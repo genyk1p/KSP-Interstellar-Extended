@@ -585,7 +585,9 @@ namespace FNPlugin.Resources
                 ? Math.Max(0, AtmosphericFloatCurves.Instance.HydrogenIonsPerCubeCm.Evaluate((float)comparableEarthAltitudeInKm))
                 : 6.46e+9f * (1 / (Math.Pow(20 / radiusModifier, (comparableEarthAltitudeInKm - 1240) / 1240)));
 
-            var atmosphereConcentration = 1e+6 * atmosphereMultiplier * atmosphereParticlesPerCubM * vessel.obt_speed / PhysicsGlobals.AvogadroConstant;
+            // HydrogenIonsPerCubeCm is in ions per m3 in spite of its name: 7e9 at 1000 km, where IonSolarMinimumDayTimeCubeCm
+            // has 1.2e4 of all ions per cm3. Upstream multiplied it by 1e6 more (tonnes of hydrogen per hour in orbit).
+            var atmosphereConcentration = atmosphereMultiplier * atmosphereParticlesPerCubM * vessel.obt_speed / PhysicsGlobals.AvogadroConstant;
 
             return float.IsInfinity((float)atmosphereConcentration) ? 0 : atmosphereConcentration;
         }
@@ -603,7 +605,8 @@ namespace FNPlugin.Resources
                 ? Math.Max(0, AtmosphericFloatCurves.Instance.HydrogenIonsPerCubeCm.Evaluate((float)comparableEarthAltitudeInKm))
                 : 6.46e+9f * (1 / (Math.Pow(20 / radiusModifier, (comparableEarthAltitudeInKm - 1240) / 1240)));
 
-            var atmosphereConcentration = 0.5 * 1e+6 * atmosphereMultiplier * atmosphereParticlesPerCubM * vessel.obt_speed / PhysicsGlobals.AvogadroConstant;
+            // half of the hydrogen ions; the curve is in ions per m3 (see CalculateCurrentHydrogenIonsConcentration)
+            var atmosphereConcentration = 0.5 * atmosphereMultiplier * atmosphereParticlesPerCubM * vessel.obt_speed / PhysicsGlobals.AvogadroConstant;
 
             return float.IsInfinity((float)atmosphereConcentration) ? 0 : atmosphereConcentration;
         }
@@ -723,8 +726,10 @@ namespace FNPlugin.Resources
 
             var effectiveMagneticSurfaceAreaForCollection = effectiveMagneticSurfaceAreaInSquareMeter * CollectionRatio;
 
+            // the field holds as much as the power received: everything collected scales with dLastPowerRatio (the solar wind
+            // through solarwindProductionModifiers); upstream collected interstellar and planetary ions without any power
             var solarWindGramCollectedPerSecond = solarWindMolesPerSquareMeterPerSecond * solarwindProductionModifiers * effectiveMagneticSurfaceAreaForCollection * 1.9;
-            var interstellarGramCollectedPerSecond = dInterstellarIonsConcentrationPerSquareMeter * effectiveMagneticSurfaceAreaForCollection * 1.9;
+            var interstellarGramCollectedPerSecond = dInterstellarIonsConcentrationPerSquareMeter * effectiveMagneticSurfaceAreaForCollection * dLastPowerRatio * 1.9;
 
             // determines how much solar wind will be collected. Can be tweaked in part configs by changing the collector's effectiveness.
             var dSolarDustResourceChange = (solarWindGramCollectedPerSecond + interstellarGramCollectedPerSecond) * deltaTimeInSeconds * 1e-6 / _solarWindResourceDefinition.density;
@@ -738,7 +743,7 @@ namespace FNPlugin.Resources
                 ScreenMessages.PostScreenMessage(Localizer.Format("#LOC_KSPIE_SolarwindCollector_PostMsg3", dSolarDustResourceChange.ToString(strNumberFormat),_solarWindResourceDefinition.name), 10, ScreenMessageStyle.LOWER_CENTER);//"We collected <<1>> units of <<2>>
             }
 
-            var dHydrogenCollectedPerSecond = hydrogenMolarMassPerSquareMeterPerSecond * effectiveMagneticSurfaceAreaForCollection;
+            var dHydrogenCollectedPerSecond = hydrogenMolarMassPerSquareMeterPerSecond * effectiveMagneticSurfaceAreaForCollection * dLastPowerRatio;
             var dHydrogenResourceChange = dHydrogenCollectedPerSecond * deltaTimeInSeconds * 1e-6 / _hydrogenResourceDefinition.density;
             _dHydrogenResourceFlow = -part.RequestResource(_hydrogenResourceDefinition.id, -dHydrogenResourceChange);
 
@@ -749,7 +754,7 @@ namespace FNPlugin.Resources
                 ScreenMessages.PostScreenMessage(Localizer.Format("#LOC_KSPIE_SolarwindCollector_PostMsg3", dHydrogenResourceChange.ToString(strNumberFormat),_hydrogenResourceDefinition.name), 10, ScreenMessageStyle.LOWER_CENTER);//"We collected <<1>> units of <<2>>
             }
 
-            var dHeliumCollectedPerSecond = heliumMolarMassPerSquareMeterPerSecond * effectiveMagneticSurfaceAreaForCollection;
+            var dHeliumCollectedPerSecond = heliumMolarMassPerSquareMeterPerSecond * effectiveMagneticSurfaceAreaForCollection * dLastPowerRatio;
             var dHeliumResourceChange = dHeliumCollectedPerSecond * deltaTimeInSeconds * 1e-6 / _helium4GasResourceDefinition.density;
             _dHeliumResourceFlow = -part.RequestResource(_helium4GasResourceDefinition.id, -dHeliumResourceChange);
 
