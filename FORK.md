@@ -428,6 +428,13 @@ commit `3b495342` (upstream master on 2026-10-31).
   without any power (only the solar wind asked for it). Now 188 g and 94 g per hour at full power, scaled with the power received,
   zero without it. Drag, solar wind, neutral gas and the power cost are unchanged. A catch-up on load uses the saved power ratio, as before.
 
+- Alcubierre drives after a docking (`AlcubierreDrive.cs`, `KeepOneMaster`; 2026-12-12): the master drive was picked only in `OnStart`,
+  and each drive kept the list of the vessel's drives it saw then. Two warp vessels docked ran two masters — each discharging the
+  shared charge at its own average, up to twice as fast — and their lists missed the other vessel's coils (total warp power, the exotic
+  matter spread over the coils); an undocked vessel could be left with no master or count the coils that flew away. Now, when a drive's
+  vessel or its part count changes, every drive of it takes the vessel's drives anew and one master is kept: the one warping, else the
+  one charging, else the lowest flight id; the others become slaves (their own sums stay, as on load).
+
 ## Merged upstream after 1.29.6 and not released (included here)
 
 | Commit | What |

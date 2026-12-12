@@ -265,6 +265,7 @@ namespace FNPlugin.Propulsion
         [KSPAction("#LOC_KSPIE_AlcubierreDrive_Toggle_WarpWindow")]
         public void ToggleNextPropellantAction(KSPActionParam param)
         {
+            if (ToMaster(m => m.ToggleNextPropellantAction(param))) return;
             showWindow = !showWindow;
         }
 
@@ -272,6 +273,7 @@ namespace FNPlugin.Propulsion
         public void StartCharging()
         {
             Debug.Log("[KSPI]: Start Charging pressed");
+            if (ToMaster(m => m.StartCharging())) return;
 
             if (IsEnabled) return;
 
@@ -295,6 +297,7 @@ namespace FNPlugin.Propulsion
         public void StopCharging()
         {
             Debug.Log("[KSPI]: Stop Charging button pressed");
+            if (ToMaster(m => m.StopCharging())) return;
             IsCharging = false;
             holdAltitude = false;
             _stopWarpSoonAsPossible = false;
@@ -614,6 +617,7 @@ namespace FNPlugin.Propulsion
         public void ToggleWarpSpeedUp()
         {
             Debug.Log("[KSPI]: Warp Throttle (+) button pressed");
+            if (ToMaster(m => m.ToggleWarpSpeedUp())) return;
             selected_factor++;
             if (selected_factor >= _engineThrottle.Length)
                 selected_factor = _engineThrottle.Length - 1;
@@ -674,6 +678,7 @@ namespace FNPlugin.Propulsion
         public void ToggleWarpSpeedDown()
         {
             Debug.Log("[KSPI]: Warp Throttle (-) button pressed");
+            if (ToMaster(m => m.ToggleWarpSpeedDown())) return;
             selected_factor--;
             if (selected_factor < 0)
                 selected_factor = 0;
@@ -731,6 +736,7 @@ namespace FNPlugin.Propulsion
         public void ReduceWarpPower()
         {
             Debug.Log("[KSPI]: Reduce Warp Power button pressed");
+            if (ToMaster(m => m.ReduceWarpPower())) return;
             if (selected_factor == _minimumSelectedFactor) return;
 
             if (selected_factor < _minimumSelectedFactor)
@@ -742,6 +748,7 @@ namespace FNPlugin.Propulsion
         [KSPAction("Increase Exotic Matter Percentage")]
         public void IncreaseAntiGravityAction(KSPActionParam param)
         {
+            if (ToMaster(m => m.IncreaseAntiGravityAction(param))) return;
             if (antigravityPercentage < 200)
                 antigravityPercentage += 5;
         }
@@ -749,6 +756,7 @@ namespace FNPlugin.Propulsion
         [KSPAction("Decrease Exotic Matter Percentage")]
         public void DecreaseAntiGravityAction(KSPActionParam param)
         {
+            if (ToMaster(m => m.DecreaseAntiGravityAction(param))) return;
             if (antigravityPercentage > 0)
                 antigravityPercentage -= 5;
         }
@@ -771,6 +779,7 @@ namespace FNPlugin.Propulsion
         public void ToggleChargingAction(KSPActionParam param)
         {
             Debug.Log("[KSPI]: Toggle Charging Action activated");
+            if (ToMaster(m => m.ToggleChargingAction(param))) return;
             if (IsCharging)
                 StopCharging();
             else
@@ -839,25 +848,8 @@ namespace FNPlugin.Propulsion
 
             try
             {
-                Events[nameof(StartCharging)].active = !IsSlave;
-                Events[nameof(StopCharging)].active = !IsSlave;
-                Events[nameof(ActivateWarpDrive)].active = !IsSlave;
-                Events[nameof(DeactivateWarpDrive)].active = !IsSlave;
-                Events[nameof(ToggleWarpSpeedUp)].active = !IsSlave;
-                Events[nameof(ToggleWarpSpeedDown)].active = !IsSlave;
-                Events[nameof(ReduceWarpPower)].active = !IsSlave;
-                Fields[nameof(showWindow)].guiActive = !IsSlave;
-                Fields[nameof(matchExitToDestinationSpeed)].guiActive = !IsSlave;
-                Fields[nameof(maximizeWarpSpeed)].guiActive = !IsSlave;
+                UpdateMasterControls();
                 Fields[nameof(holdAltitude)].guiActive = false; // YaV12 A, see the field
-                Fields[nameof(spaceSafetyDistance)].guiActive = !IsSlave;
-                Fields[nameof(maximumAllowedWarpThrotle)].guiActive = !IsSlave;
-                Fields[nameof(warpToMassRatio)].guiActive = !IsSlave;
-                Fields[nameof(minPowerRequirementForLightSpeed)].guiActive = !IsSlave;
-                Fields[nameof(currentPowerRequirementForWarp)].guiActive = !IsSlave;
-                Fields[nameof(totalWarpPower)].guiActive = !IsSlave;
-                Fields[nameof(powerRequirementForMaximumAllowedLightSpeed)].guiActive = !IsSlave;
-                Fields[nameof(antigravityAcceleration)].guiActive = !IsSlave;
 
                 var holdAltitudeField = Fields[nameof(holdAltitude)];
                 if (holdAltitudeField != null)
@@ -1053,6 +1045,103 @@ namespace FNPlugin.Propulsion
             antigravityPercentage = (float)((decimal)Math.Round(antigravityPercentage / 5) * 5);
         }
 
+        /// <summary>The master's buttons and fields: shown on the master only (OnStart, and when a drive changes role).</summary>
+        private void UpdateMasterControls()
+        {
+            Events[nameof(StartCharging)].active = !IsSlave;
+            Events[nameof(StopCharging)].active = !IsSlave;
+            Events[nameof(ActivateWarpDrive)].active = !IsSlave;
+            Events[nameof(DeactivateWarpDrive)].active = !IsSlave;
+            Events[nameof(ToggleWarpSpeedUp)].active = !IsSlave;
+            Events[nameof(ToggleWarpSpeedDown)].active = !IsSlave;
+            Events[nameof(ReduceWarpPower)].active = !IsSlave;
+            Fields[nameof(showWindow)].guiActive = !IsSlave;
+            Fields[nameof(matchExitToDestinationSpeed)].guiActive = !IsSlave;
+            Fields[nameof(maximizeWarpSpeed)].guiActive = !IsSlave;
+            Fields[nameof(spaceSafetyDistance)].guiActive = !IsSlave;
+            Fields[nameof(maximumAllowedWarpThrotle)].guiActive = !IsSlave;
+            Fields[nameof(warpToMassRatio)].guiActive = !IsSlave;
+            Fields[nameof(minPowerRequirementForLightSpeed)].guiActive = !IsSlave;
+            Fields[nameof(currentPowerRequirementForWarp)].guiActive = !IsSlave;
+            Fields[nameof(totalWarpPower)].guiActive = !IsSlave;
+            Fields[nameof(powerRequirementForMaximumAllowedLightSpeed)].guiActive = !IsSlave;
+            Fields[nameof(antigravityAcceleration)].guiActive = !IsSlave;
+            var antigravity = Fields[nameof(antigravityPercentage)];
+            if (antigravity != null)
+            {
+                antigravity.guiActive = !IsSlave;
+                if (antigravity.uiControlFlight is UI_FloatRange range)
+                    range.controlEnabled = !IsSlave;
+            }
+        }
+
+        // Fork: OnStart picks the master only when the vessel loads, and every drive keeps the list of drives it saw then. After a
+        // docking both masters ran — each discharging the shared charge at its own average, up to twice as fast — and the list
+        // missed the other vessel's coils (total warp power, the exotic matter spread over the coils); after an undocking a vessel
+        // could be left with no master, or count the coils that flew away. When the vessel or its part count changes, every drive
+        // of it takes the vessel's drives anew and one master is kept: the one warping, else the one charging, else the lowest
+        // flight id. The others become slaves; their own sums stay as they are, as on load.
+        // A slave does nothing by itself: what its menu, its action groups or a window left open would do goes to the master (a part
+        // menu or an action group bound to a coil of a ship that has since docked to another one).
+        private Vessel _drivesVessel;
+        private int _drivesParts = -1;
+
+        private void KeepOneMaster()
+        {
+            if (HighLogic.LoadedSceneIsEditor || vessel == null || vessel.parts == null) return;
+            if (ReferenceEquals(_drivesVessel, vessel) && _drivesParts == vessel.parts.Count) return;
+            var drives = vessel.FindPartModulesImplementing<AlcubierreDrive>();
+            foreach (var drive in drives)
+            {
+                drive._drivesVessel = vessel;
+                drive._drivesParts = vessel.parts.Count;
+                drive._alcubierreDrives = drives;
+            }
+            var masters = drives.Where(d => !d.IsSlave).ToList();
+            if (masters.Count != 1 && drives.Count > 0)
+            {
+                var keep = (masters.Count > 0 ? masters : drives).OrderByDescending(d => d.IsEnabled).ThenByDescending(d => d.IsCharging)
+                    .ThenBy(d => d.part.flightID).First();
+                foreach (var drive in drives)
+                {
+                    bool slave = !ReferenceEquals(drive, keep);
+                    if (drive.IsSlave == slave) continue;
+                    drive.IsSlave = slave;
+                    if (slave)
+                    {
+                        // a demoted master gives its window to the master and forgets what it was starting
+                        if (drive.showWindow) keep.showWindow = true;
+                        drive.showWindow = false;
+                        drive.IsCharging = false;
+                        drive._initiateWarpTimeout = 0;
+                        drive._startWarpAsSoonAsPossible = false;
+                        drive._stopWarpSoonAsPossible = false;
+                        drive._minimumExoticMatterMaintenanceRatio = 0;
+                    }
+                    else
+                    {
+                        // a slave made master (an undocked part of a ship): its charging is the player's to start again
+                        drive.IsCharging = false;
+                    }
+                    Debug.Log("[KSPI]: AlcubierreDrive " + drive.part.flightID + " on " + vessel.vesselName + " is now the " + (slave ? "slave" : "master") +
+                              " (the vessel's drives changed: " + drives.Count + " drives, " + masters.Count + " masters before)");
+                }
+            }
+            // also after a load: OnStart sets its controls before it decides who is master
+            foreach (var drive in drives)
+                drive.UpdateMasterControls();
+        }
+
+        /// <summary>A slave hands <paramref name="act"/> to the master of its vessel; true — handed (or there is no master: nothing done).</summary>
+        private bool ToMaster(Action<AlcubierreDrive> act)
+        {
+            if (!IsSlave) return false;
+            var master = vessel == null ? null : vessel.FindPartModulesImplementing<AlcubierreDrive>().FirstOrDefault(d => !d.IsSlave);
+            if (master != null && !ReferenceEquals(master, this)) act(master);
+            else Debug.Log("[KSPI]: AlcubierreDrive " + part.flightID + " is a slave and its vessel has no master drive: nothing done");
+            return true;
+        }
+
         public void VesselChangedSoi()
         {
             if (IsSlave)
@@ -1151,11 +1240,13 @@ namespace FNPlugin.Propulsion
 
         public void FixedUpdate() // FixedUpdate is also called when not activated
         {
-            if (!IsSlave)
-                PluginHelper.UpdateIgnoredGForces();
-
             if (vessel == null)
                 return;
+
+            KeepOneMaster();
+
+            if (!IsSlave)
+                PluginHelper.UpdateIgnoredGForces();
 
             warpEngineThrottle = _engineThrottle[selected_factor];
 
@@ -1859,7 +1950,7 @@ namespace FNPlugin.Propulsion
         // ReSharper disable once UnusedMember.Global
         public void OnGUI()
         {
-            if (vessel == FlightGlobals.ActiveVessel && showWindow)
+            if (vessel == FlightGlobals.ActiveVessel && showWindow && !IsSlave)
                 windowPosition = GUILayout.Window(_windowId, windowPosition, Window, Localizer.Format("#LOC_KSPIE_AlcubierreDrive_warpControlWindow"));
         }
 
@@ -1969,6 +2060,7 @@ namespace FNPlugin.Propulsion
 
         private void StartWarpAsSoonAsPossible()
         {
+            if (ToMaster(m => m.StartWarpAsSoonAsPossible())) return;
             if (antigravityPercentage < 100)
             {
                 _startWarpAsSoonAsPossible = true;
@@ -1981,6 +2073,7 @@ namespace FNPlugin.Propulsion
 
         private void StopWarpSoonAsPossible()
         {
+            if (ToMaster(m => m.StopWarpSoonAsPossible())) return;
             if (warpEngineThrottle < 100)
                 DeactivateWarpDrive(true);
             else
