@@ -433,7 +433,10 @@ commit `3b495342` (upstream master on 2026-10-31).
   shared charge at its own average, up to twice as fast — and their lists missed the other vessel's coils (total warp power, the exotic
   matter spread over the coils); an undocked vessel could be left with no master or count the coils that flew away. Now, when a drive's
   vessel or its part count changes, every drive of it takes the vessel's drives anew and one master is kept: the one warping, else the
-  one charging, else the lowest flight id; the others become slaves (their own sums stay, as on load).
+  one charging, else the lowest flight id; the others become slaves (their own sums stay, as on load). A demoted master hands its
+  window to the master and forgets its charging and a warp it was starting; a slave made master does not resume an old charging by
+  itself; the controls of every drive are set again (also after a load, where OnStart set them before it chose the master). A slave
+  draws no window, and what its part menu or action groups do (charging, warp, speed, antigravity, the window) goes to the master.
 
 ## Merged upstream after 1.29.6 and not released (included here)
 
