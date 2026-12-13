@@ -56,7 +56,7 @@ namespace FNPlugin.Propulsion
     }
 
     [KSPModule("Interstellar Engine")]
-    class InterstellarEngineController : ResourceSuppliableModule, IUpgradeableModule, IRescalable<InterstellarEngineController>
+    class InterstellarEngineController : ResourceSuppliableModule, IUpgradeableModule, IRescalable<InterstellarEngineController>, IRailsThrottle
     {
         const string LightBlue = "<color=#7fdfffff>";
 
@@ -813,6 +813,16 @@ namespace FNPlugin.Propulsion
             ispMultiplier = storedAbsoluteFactor >= 1 ? Math.Pow(storedAbsoluteFactor, higherScaleIspExponent) : Math.Pow(storedAbsoluteFactor, lowerScaleIspExponent);
         }
 
+        // Steps on rails in a row without thrust (RailsBurn.NoThrust).
+        private int _idleRailsSteps;
+
+        public void ForgetRailsThrottle()
+        {
+            storedThrottle = 0;
+            if (_curEngineT != null)
+                _curEngineT.currentThrottle = 0;
+        }
+
         public override void OnUpdate()
         {
             // stop engines and drop out of timewarp when X pressed
@@ -1096,8 +1106,12 @@ namespace FNPlugin.Propulsion
             {
                 ProcessPowerAndWasteHeat(0);
 
-                // an engine that does not push keeps the heading but never stops the warp (as in ModuleEnginesWarp)
+                // an engine that does not push keeps the heading and does not stop the warp for it (as in ModuleEnginesWarp); ignited with
+                // the throttle open, it says that it does not push — unless the player's own limit of speed or fuel stopped it
                 ratioHeadingVersusRequest = vessel.PersistHeading(_vesselChangedSioCountdown > 0, canDropOutOfTimeWarp: false);
+                var atPlayersLimit = lightSpeedRatio >= speedLimit || _percentageFuelRemaining1 <= 100 - fuelLimit && _percentageFuelRemaining1 > 0.01;
+                if (vessel.packed && !atPlayersLimit)
+                    RailsBurn.NoThrust(vessel, part, _curEngineT, ref _idleRailsSteps);
 
                 if (!string.IsNullOrEmpty(effectName))
                     part.Effect(effectName, 0, -1);
@@ -1170,6 +1184,16 @@ namespace FNPlugin.Propulsion
                 return;
             }
 
+            // not past the maneuver node
+            var share = deltaVv.magnitude > 0 ? RailsBurn.StepShare(vessel, deltaVv.magnitude) : 1;
+            if (share <= 0)
+            {
+                fuelRatio = 1; // not out of propellant: the caller asks
+                return;
+            }
+            demandMass *= share;
+            deltaVv *= share;
+
             fuelRatio = CollectFuel(demandMass);
 
             effectiveMaxThrustInKiloNewton = timeDilationMaximumThrust * fuelRatio;
@@ -1181,7 +1205,9 @@ namespace FNPlugin.Propulsion
             // Э4: the burn on rails wears the engine's failure node (not a step without thrust: power or heat cut it to 0,
             // demandMass 0, CollectFuel(0) gives 1)
             if (demandMass > 0)
-                RailsWear.Add(part, fixedDeltaTime);
+                RailsWear.Add(part, fixedDeltaTime * share);
+            if (demandMass > 0 && fuelRatio >= 0.999)
+                RailsBurn.Pushed(vessel, deltaVv.magnitude, share);
         }
 
         private double CollectFuel(double mass)

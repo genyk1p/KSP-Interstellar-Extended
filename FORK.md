@@ -416,6 +416,22 @@ commit `3b495342` (upstream master on 2026-10-31).
   - the tolerance follows the rate the warp is ramping to (it was ~4° instead of ~8° on the way to ×5);
   - an engine that does not push never stops the warp (ModuleEnginesWarp, Daedalus idle branches); Daedalus checks
     propellant only after a step that pushed (a stale fuelRatio gave a false "propellant depleted").
+- The end of a burn on rails (`Propulsion/RailsBurn.cs`, rules without KSP types in `Propulsion/Core/RailsBurnRules.cs`, tests in
+  `Background.Tests`; the main project's todo/ion-warp-root-heading-tz.md, 2026-12-13). With SAS on the maneuver node nothing ended the burn: from
+  ×1000 a step is 20 s and longer, the engines pushed past the node, the rest of the maneuver pointed back, the vessel turned and pushed back,
+  until the tanks were empty (an ion ship, 1 500 m/s at ×1000: 2 700 units of xenon instead of 670). Now, for ModuleEnginesWarp (all KSPI nozzles
+  and the stock ion engine), ElectricEngineControllerFX and Daedalus:
+  - the step that would pass the node is shortened to what is left; then a message, ×1 and the throttle closed (it stayed open, and the
+    engines pushed past the node at ×1);
+  - the burn stops the same way when half the maneuver was spent without the node coming closer (a node half an orbit away, or in
+    another sphere of influence); more than 1 m/s and 2 % of the maneuver left is told as "no closer", not as "done";
+  - the vessel enters another sphere of influence during the burn: the same stop (stock lays the node's whole delta-v anew there);
+  - a vessel may begin to push, or be held, only within 37° of the SAS direction, at any rate (from ×1000 any direction passed: a vessel
+    facing backwards was turned at once and pushed);
+  - an ignited engine with the throttle open and no thrust (out of power or propellant) says so and drops to ×1 instead of coasting on
+    in silence; not when another engine of the vessel pushes, nor with the throttle closed, the engine shut down or limited to 0, nor a
+    Daedalus engine at the player's limit of speed or fuel;
+  - the node deleted during the warp: the vessel keeps its facing (it was turned prograde).
 - InterstellarFuelSwitch tank switch and the stock Δv (the main project's todo/ifs-sim-resources-tz.md, 2026-11-29): switching a
   tank's setup (`AssignResourcesToPart`, editor or player) now clears the part's `SimulationResources` together with `Resources`.
   Before, the stock simulation list kept a row of every resource the part ever had (`SetupSimulationResources` keeps a list that

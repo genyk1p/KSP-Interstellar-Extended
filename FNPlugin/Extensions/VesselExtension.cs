@@ -1,4 +1,7 @@
 ﻿using System;
+using System.Linq;
+using FNPlugin.Propulsion;
+using FNPlugin.Propulsion.Core;
 using KSP.Localization;
 using UnityEngine;
 
@@ -20,9 +23,14 @@ namespace FNPlugin.Extensions
         /// mode (Orbit, Surface, Target). canDropOutOfTimeWarp: when the player's vessel is not facing (or has no SAS) during
         /// a real rails warp with the throttle up, say why and drop to ×1 — from the first steps of the warp (the game zeroes
         /// the throttle when the vessel goes on rails, the engine modules put it back in OnUpdate a frame later).
+        /// How far off still counts as facing — <see cref="RailsBurnRules.Tolerance"/>: at high rates loose only for a vessel held on
+        /// the direction in the step before. 0 for a pushing engine after the burn ended in this physics step (<see cref="RailsBurn"/>).
         /// </summary>
         public static double PersistHeading(this Vessel vessel, bool forceRotation = false, bool canDropOutOfTimeWarp = true, double tolerance = 0)
         {
+            if (canDropOutOfTimeWarp && RailsBurn.EndedThisStep(vessel))
+                return 0;
+
             if (tolerance <= 0)
             {
                 // by the step of the rate the warp is going to: on rails fixedDeltaTime = 0.02 s × the current rate, which
@@ -35,7 +43,7 @@ namespace FNPlugin.Extensions
                     if (targetRate > TimeWarp.CurrentRate)
                         stepTime = stepTime / TimeWarp.CurrentRate * targetRate;
                 }
-                tolerance = 1 - stepTime * 0.1;
+                tolerance = RailsBurnRules.Tolerance(stepTime, RailsBurn.WasHeld(vessel));
             }
 
             var canPersistDirection = vessel.situation == Vessel.Situations.SUB_ORBITAL || vessel.situation == Vessel.Situations.ESCAPING || vessel.situation == Vessel.Situations.ORBITING;
@@ -102,7 +110,11 @@ namespace FNPlugin.Extensions
                         requestedDirection = -vessel.obt_velocity.normalized;
                         break;
                     case VesselAutopilot.AutopilotMode.Maneuver:
-                        requestedDirection = vessel.patchedConicSolver.maneuverNodes.Count > 0 ? vessel.patchedConicSolver.maneuverNodes[0].GetBurnVector(vessel.orbit).normalized : vessel.obt_velocity.normalized;
+                        // no node (deleted during the warp): no direction — the vessel keeps its facing, as stock SAS falls back to
+                        // stability assist; it was turned prograde and pushed there
+                        var node = vessel.patchedConicSolver == null ? null : vessel.patchedConicSolver.maneuverNodes.FirstOrDefault();
+                        if (node != null)
+                            requestedDirection = node.GetBurnVector(vessel.orbit).normalized;
                         break;
                     // as stock SAS: by the target's transform — a position target (MechJeb's landing or position target,
                     // stock PositionTarget) has no orbit, and GetOrbit() threw every physics step
@@ -144,6 +156,7 @@ namespace FNPlugin.Extensions
                         Quaternion.FromToRotation(facing, requestedDirection).eulerAngles,
                         Space.World);
                     vessel.SetRotation(vessel.transform.rotation);
+                    RailsBurn.Held(vessel);
                 }
 
                 return 1;
@@ -154,6 +167,9 @@ namespace FNPlugin.Extensions
             }
             else
             {
+                if (RailsBurn.EndedAtNode(vessel))
+                    return ratioHeadingVersusRequest;
+
                 // only the SAS modes with a direction (the switch above) get here; each has #LOC_KSPIE_PersistHeading_<mode>
                 var directionName = Enum.GetName(typeof(VesselAutopilot.AutopilotMode), vessel.Autopilot.Mode);
                 StopThrustWarp(Localizer.Format("#LOC_KSPIE_PersistHeading_NotFacing",
@@ -171,10 +187,15 @@ namespace FNPlugin.Extensions
         /// vessels): the rate is 1 there. Not a second engine in the same physics step after the first one stopped the warp:
         /// SetRate(0, true) sets the current rate to 1 at once, so the player sees one message, not one per engine.
         /// </summary>
-        private static bool IsThrustWarp(Vessel vessel)
+        internal static bool IsThrustWarp(Vessel vessel)
         {
-            return vessel.packed && vessel == FlightGlobals.ActiveVessel && TimeWarp.WarpMode == TimeWarp.Modes.HIGH
-                   && vessel.ctrlState.mainThrottle > 0 && TimeWarp.CurrentRate > 1;
+            return IsRailsWarp(vessel) && vessel.ctrlState.mainThrottle > 0;
+        }
+
+        /// <summary><see cref="IsThrustWarp"/> whatever the throttle.</summary>
+        internal static bool IsRailsWarp(Vessel vessel)
+        {
+            return vessel.packed && vessel == FlightGlobals.ActiveVessel && TimeWarp.WarpMode == TimeWarp.Modes.HIGH && TimeWarp.CurrentRate > 1;
         }
 
         /// <summary>

@@ -11,7 +11,7 @@ namespace FNPlugin.Propulsion
 
     public class ModuleEnginesMagneticNozzle : ModuleEnginesWarp { }
 
-    public class ModuleEnginesWarp : ModuleEnginesFX
+    public class ModuleEnginesWarp : ModuleEnginesFX, IRailsThrottle
     {
         [KSPField(isPersistant = true)]
         bool IsForceActivated;
@@ -93,6 +93,22 @@ namespace FNPlugin.Propulsion
         // keeps the engine's effects lit then (todo/ion-warp-thrust-tz.md, Д1).
         private bool _railsPushed;
         private float _railsPower;
+
+        // Steps on rails in a row without thrust (RailsBurn.NoThrust).
+        private int _idleRailsSteps;
+
+        // At ×1 the engine's controller left it without power: KSPI's thermal, magnetic and fusion controllers then set maxFuelFlow to
+        // exactly 1e-10. Remembered for the rails: what they set there says nothing (the push keeps the flow of ×1).
+        private const float NoPowerFuelFlow = 1e-10f;
+        private bool _noPower;
+
+        public void ForgetRailsThrottle()
+        {
+            _throttlePersistent = 0;
+            // a slow engine would otherwise spool down past the node at ×1, and a step still packed would push by the flow kept
+            currentThrottle = 0;
+            requestedMassFlow = 0;
+        }
 
         public void VesselChangedSoi()
         {
@@ -314,6 +330,7 @@ namespace FNPlugin.Propulsion
                 }
 
                 _ratioHeadingVersusRequest = 0;
+                _noPower = Mathf.Approximately(maxFuelFlow, NoPowerFuelFlow);
             }
             else
             {
@@ -333,11 +350,24 @@ namespace FNPlugin.Propulsion
                     if (_ratioHeadingVersusRequest != 1)
                         return;
 
+                    if (_noPower || !(_thrustPersistent > RailsBurnRules.NoThrust))
+                    {
+                        RailsBurn.NoThrust(vessel, part, this, ref _idleRailsSteps);
+                        thrust_d = 0;
+                        return;
+                    }
+                    _idleRailsSteps = 0;
+
                     // determine maximum deltaV during this frame
                     demandMass = requestedFlow * (double)(decimal)TimeWarp.fixedDeltaTime;
                     remainingMass = _totalMassVessel - demandMass;
 
                     deltaV = _realIsp * PhysicsGlobals.GravitationalAcceleration * Math.Log(_totalMassVessel / remainingMass);
+
+                    // not past the maneuver node (a step that takes the whole vessel's mass has no deltaV to compare)
+                    var share = IsPositiveValidNumber(deltaV) ? RailsBurn.StepShare(vessel, deltaV) : 1;
+                    demandMass *= share;
+                    deltaV *= share;
 
                     _engineThrustTransform = part.FindModelTransform(thrustVectorTransformName);
                     if (_engineThrustTransform == null)
@@ -365,21 +395,25 @@ namespace FNPlugin.Propulsion
                         massDelta = Math.Log(_totalMassVessel / remainingMass);
                         deltaV = _realIsp * PhysicsGlobals.GravitationalAcceleration * massDelta; // Delta V from burn
                         vessel.orbit.Perturb(deltaV * _engineThrustTransformUp, Planetarium.GetUniversalTime()); // Update vessel orbit
-                        RailsWear.Add(part, TimeWarp.fixedDeltaTime);   // Э4: the burn on rails wears the engine's failure node
+                        RailsWear.Add(part, TimeWarp.fixedDeltaTime * share);   // Э4: the burn on rails wears the engine's failure node
                         _railsPushed = true;
                         _railsPower = maxThrust > 0 ? Mathf.Clamp01((float)(_thrustPersistent * fuelRatio / maxThrust)) : 0;
 
                         // return to realtime (and cancel the stock "warp to", which would raise the rate again)
                         if (fuelRatio < 0.999)
                             VesselExtension.StopThrustWarp(Localizer.Format("#LOC_KSPIE_ModuleEnginesWarp_PostMsg2"));//"Thrust warp stopped - running out of propellant"
+                        else
+                            RailsBurn.Pushed(vessel, deltaV, share);
                     }
                     else if (demandMass > 0)
                         VesselExtension.StopThrustWarp(Localizer.Format("#LOC_KSPIE_ModuleEnginesWarp_PostMsg3"));//"Thrust warp stopped - propellant depleted"
                 }
                 else
                 {
-                    // an engine that does not push keeps the heading but never stops the warp
+                    // an engine that does not push keeps the heading and does not stop the warp for it; ignited with the throttle open,
+                    // it says that it does not push (flamed out before the warp: out of propellant or power)
                     _ratioHeadingVersusRequest = vessel.PersistHeading(_vesselChangedSoiCountdown > 0, canDropOutOfTimeWarp: false);
+                    RailsBurn.NoThrust(vessel, part, this, ref _idleRailsSteps);
 
                     _thrustPersistent = 0;
                     requestedFlow = 0;

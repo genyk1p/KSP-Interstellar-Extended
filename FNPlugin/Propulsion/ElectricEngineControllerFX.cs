@@ -2,6 +2,7 @@
 using FNPlugin.Extensions;
 using FNPlugin.Power;
 using FNPlugin.Powermanagement;
+using FNPlugin.Propulsion.Core;
 using FNPlugin.Resources;
 using FNPlugin.Wasteheat;
 using KSP.Localization;
@@ -17,7 +18,7 @@ namespace FNPlugin.Propulsion
     class ElectrostaticEngineControllerFX : ElectricEngineControllerFX { }
 
     [KSPModule("#LOC_KSPIE_ElectricEngine_partModuleName")]
-    class ElectricEngineControllerFX : ResourceSuppliableModule, IUpgradeableModule, IRescalable<ElectricEngineControllerFX>, IPartMassModifier
+    class ElectricEngineControllerFX : ResourceSuppliableModule, IUpgradeableModule, IRescalable<ElectricEngineControllerFX>, IPartMassModifier, IRailsThrottle
     {
         public const string GROUP = "ElectricEngineControllerFX";
         public const string GROUP_TITLE = "#LOC_KSPIE_ElectricEngine_groupName";
@@ -571,6 +572,16 @@ namespace FNPlugin.Propulsion
             }
         }
 
+        // Steps on rails in a row without thrust (RailsBurn.NoThrust).
+        private int _idleRailsSteps;
+
+        public void ForgetRailsThrottle()
+        {
+            storedThrottle = 0;
+            if (_attachedEngine != null)
+                _attachedEngine.currentThrottle = 0;
+        }
+
         public override void OnUpdate()
         {
             // Base class update
@@ -842,13 +853,26 @@ namespace FNPlugin.Propulsion
 
                     // ReSharper disable once CompareOfFloatsByEqualityOperator
                     if (ratioHeadingVersusRequest == 1)
-                        PersistentThrust((double)(decimal)TimeWarp.fixedDeltaTime, Planetarium.GetUniversalTime(), part.transform.up, vessel.totalMass, thrust_d, _ispPersistent);
+                    {
+                        if (thrust_d > RailsBurnRules.NoThrust)
+                        {
+                            _idleRailsSteps = 0;
+                            PersistentThrust((double)(decimal)TimeWarp.fixedDeltaTime, Planetarium.GetUniversalTime(), part.transform.up, vessel.totalMass, thrust_d, _ispPersistent);
+                        }
+                        else
+                            RailsBurn.NoThrust(vessel, part, _attachedEngine, ref _idleRailsSteps);
+                    }
                 }
                 else
                     IdleEngine();
             }
             else
+            {
                 IdleEngine();
+                // flamed out before the warp (out of propellant): the stock module holds its own throttle at 0
+                if (vessel.packed)
+                    RailsBurn.NoThrust(vessel, part, _attachedEngine, ref _idleRailsSteps);
+            }
 
             if (_attachedEngine is ModuleEnginesFX && particleEffectMult > 0 && _attachedEngine.realIsp > 0 && _maximumThrustInSpace > 0)
             {
@@ -930,6 +954,13 @@ namespace FNPlugin.Propulsion
                 return;
             }
 
+            // not past the maneuver node
+            var share = IsValidPositiveNumber(deltaVv.magnitude) ? RailsBurn.StepShare(vessel, deltaVv.magnitude) : 1;
+            if (share <= 0)
+                return;
+            demandMass *= share;
+            deltaVv *= share;
+
             double fuelRatio = 0;
 
             // determine fuel availability
@@ -947,7 +978,9 @@ namespace FNPlugin.Propulsion
                 vessel.orbit.Perturb(deltaVv * fuelRatio, universalTime);
                 // Э4: the burn on rails wears the engine's failure node (not at zero thrust: infinite propellant gives ratio 1 then)
                 if (thrust > 0.0000005)
-                    RailsWear.Add(part, fixedDeltaTime);
+                    RailsWear.Add(part, fixedDeltaTime * share);
+                if (fuelRatio >= 0.999999)
+                    RailsBurn.Pushed(vessel, deltaVv.magnitude, share);
             }
 
             if (thrust > 0.0000005 && fuelRatio < 0.999999 && _isFullyStarted)
