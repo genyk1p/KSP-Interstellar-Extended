@@ -32,7 +32,8 @@ foreach ($v in @('472', '48')) {
 }
 
 if (-not $NoBuild) {
-    dotnet msbuild (Join-Path $root 'WarpPlugin.sln') -p:Configuration=Release "-p:TargetFrameworkRootPath=$refRoot" -v:m -nologo
+    # PathMap keeps the local folder out of the DLLs (the PDB path in their debug headers)
+    dotnet msbuild (Join-Path $root 'WarpPlugin.sln') -p:Configuration=Release "-p:TargetFrameworkRootPath=$refRoot" "-p:PathMap=$root=/_/KSPIE" -v:m -nologo
     if ($LASTEXITCODE -ne 0) { throw 'build failed' }
 }
 foreach ($dll in 'FNPlugin\bin\Release\Interstellar.dll', 'Redist\bin\Release\Interstellar_Redist.dll',

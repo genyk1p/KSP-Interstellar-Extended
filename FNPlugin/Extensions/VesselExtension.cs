@@ -15,7 +15,7 @@ namespace FNPlugin.Extensions
         /// packed vessel exactly onto it), otherwise the cosine between the two — callers push only on 1.
         /// The facing is the control part's (<see cref="Vessel.ReferenceTransform"/>, what SAS and the navball hold), not the
         /// root part's: a root turned against the probe (quad coupler, decoupler, a re-rooted craft) read as "facing away",
-        /// the engines silently never pushed on rails, and a forced turn spun the vessel engines-first (ClaudeKSP
+        /// the engines silently never pushed on rails, and a forced turn spun the vessel engines-first (the main project
         /// todo/ion-warp-root-heading-tz.md). The requested direction is the one stock SAS holds in the navball's current
         /// mode (Orbit, Surface, Target). canDropOutOfTimeWarp: when the player's vessel is not facing (or has no SAS) during
         /// a real rails warp with the throttle up, say why and drop to ×1 — from the first steps of the warp (the game zeroes

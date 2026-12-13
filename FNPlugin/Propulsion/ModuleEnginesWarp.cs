@@ -39,7 +39,7 @@ namespace FNPlugin.Propulsion
         [KSPField] public double deltaV;
 
         /// <summary>
-        /// Set by a patch that puts this module in place of a stock ModuleEnginesFX (ClaudeKSP local modification № 29,
+        /// Set by a patch that puts this module in place of a stock ModuleEnginesFX (local modification № 29,
         /// GameData/zzz_IonWarpThrust: the stock ion engine): the Kerbalism planner then counts the engine's propellants as it
         /// did for the stock module (<see cref="PlannerUpdate"/>). Off for KSPI's own engines, which the planner never counted.
         /// </summary>
@@ -90,7 +90,7 @@ namespace FNPlugin.Propulsion
         private bool _warpToReal;
 
         // The last physics step on rails pushed the vessel (orbit.Perturb), and the plume's power for it: DeactivateLoopingFX
-        // keeps the engine's effects lit then (ClaudeKSP todo/ion-warp-thrust-tz.md, Д1).
+        // keeps the engine's effects lit then (todo/ion-warp-thrust-tz.md, Д1).
         private bool _railsPushed;
         private float _railsPower;
 
@@ -327,7 +327,7 @@ namespace FNPlugin.Propulsion
                 {
                     // not facing (or no SAS) stops the warp with a message from the first steps on rails too: with
                     // "_ratioHeadingVersusRequest == 1" (reset to 0 on ×1) a vessel not facing from the start warped on
-                    // silently without thrust (ClaudeKSP todo/ion-warp-root-heading-tz.md); PersistHeading itself skips
+                    // silently without thrust (todo/ion-warp-root-heading-tz.md); PersistHeading itself skips
                     // the packed frames of a vessel loading at ×1
                     _ratioHeadingVersusRequest = vessel.PersistHeading(_vesselChangedSoiCountdown > 0, canDropOutOfTimeWarp: true);
                     if (_ratioHeadingVersusRequest != 1)
@@ -393,7 +393,7 @@ namespace FNPlugin.Propulsion
         }
 
         /// <summary>
-        /// The plume while the engine pushes on rails (ClaudeKSP todo/ion-warp-thrust-tz.md, Д1: the player took the dark ion
+        /// The plume while the engine pushes on rails (todo/ion-warp-thrust-tz.md, Д1: the player took the dark ion
         /// engine for a stopped one). Stock ModuleEngines.FixedUpdate puts out the looping effects on every physics step of a
         /// warp (TimeWarping → this method) and returns before FXUpdate. Lighting them again later in the frame is no good:
         /// a particle emitter (KSPParticleEmitter.Update) emits only if «emit» is on during its Update, and the next physics

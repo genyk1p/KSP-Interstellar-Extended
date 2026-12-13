@@ -6,7 +6,7 @@ using UnityEngine;
 namespace FNPlugin.Propulsion
 {
     /// <summary>
-    /// Э4 (ClaudeKSP todo/eng-tz.md; rule ДП9 r4, the hole «engines eternal on warp»): an engine that thrusts while its vessel
+    /// Э4 (todo/eng-tz.md; rule ДП9 r4, the hole «engines eternal on warp»): an engine that thrusts while its vessel
     /// is on rails wears its Kerbalism failure node as it does in flight. Kerbalism's EngineFailures (KerbalismEngineFailures)
     /// counts burn time only where it is not on a rails warp above 1× (KEF RunningCheck): there it resets its last check and
     /// adds nothing, so a KSPI engine thrusting through a long warp never aged. The three places where KSPI thrusts on rails
