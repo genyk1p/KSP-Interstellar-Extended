@@ -37,13 +37,22 @@ namespace FNPlugin.Refinery.Activity
             var nuclearReactors = _vessel.FindPartModulesImplementing<IFNNuclearFuelReprocessable>();
             double remainingCapacityToReprocess = GameConstants.baseReprocessingRate * fixedDeltaTime / PluginSettings.Config.SecondsInDay * rateMultiplier;
             double enumActinidesChange = 0;
+            double actinidesRemoved = 0;
 
             foreach (var nuclearReactor in nuclearReactors)
             {
+                // what the reactor lost of its actinides: ReprocessFuel returns the capacity used, also when no tank took anything
+                var reactorActinides = (nuclearReactor as PartModule)?.part.Resources.Get(ResourceSettings.Config.Actinides);
+                var actinidesBefore = reactorActinides?.amount ?? 0;
                 double actinidesChange = nuclearReactor.ReprocessFuel(remainingCapacityToReprocess, fixedDeltaTime, productionModifier, _part);
+                if (reactorActinides != null)
+                    actinidesRemoved += Math.Max(0, actinidesBefore - reactorActinides.amount);
                 enumActinidesChange += actinidesChange;
                 remainingCapacityToReprocess = Math.Max(0, remainingCapacityToReprocess - actinidesChange);
             }
+
+            // field trials (TrialOutput): the actinides go from the reactor to the tanks past _resources
+            _resources.Trial?.Add(_resources.Process, ResourceSettings.Config.Actinides, actinidesRemoved);
 
             _remainingToReprocess = nuclearReactors.Sum(nfr => nfr.WasteToReprocess);
             _fixedCurrentRate = enumActinidesChange;

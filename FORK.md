@@ -383,9 +383,10 @@ commit `3b495342` (upstream master on 2026-10-31).
   counts what it stored; `MetallicHydrogenFactory.Produce`, `AntimatterGenerator.Produce`), kept in the module's node as
   `trialOut = process/resource=units;…`; unloaded: Kerbalism's background step adds what the ledger stored to that value
   at commit (refinery activities; the two factories under their module name). `TrialOutput.Drain(Vessel, sink)` hands
-  everything stored since the last call over and clears it; `TrialOutput.Counts(process)` (not the spent fuel reprocessor
-  and the resource generator: their output bypasses the counter). Without a reader the values stay in the save, a few
-  numbers per module.
+  everything stored since the last call over and clears it; `TrialOutput.Counts(process)` (not the resource
+  generator: its output bypasses the counter). The spent fuel reprocessor counts by itself what the reactors lost of their
+  Actinides (2026-12-15; before it the trial of spent fuel never counted). Without a reader the values stay in the save, a
+  few numbers per module.
 - `ModuleEnginesWarp` for a stock engine (the main project's todo/ion-warp-thrust-tz.md, 2026-11-29: its patch
   `zzz_IonWarpThrust` turns the stock ion engine's ModuleEnginesFX into this module, so it thrusts on rails warp):
   - Kerbalism's planner counts engines only by module name (ModuleEngines, ModuleEnginesFX) and skipped every

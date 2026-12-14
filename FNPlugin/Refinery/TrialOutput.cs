@@ -212,12 +212,12 @@ namespace FNPlugin.Refinery
 
         /// <summary>
         /// RefineryActivity classes whose output does not go through RefineryResources (not counted): the antimatter
-        /// generator (counted as AntimatterFactory), the spent fuel reprocessor (the reactor's own store, ReprocessFuel), the
-        /// resource generator (the part directly).
+        /// generator (counted as AntimatterFactory), the resource generator (the part directly). The spent fuel reprocessor counts by
+        /// itself what the reactors lost of their actinides (NuclearFuelReprocessor.UpdateFrame).
         /// </summary>
         private static readonly HashSet<string> NotCounted = new HashSet<string>
         {
-            nameof(AntimatterGenerator), nameof(Activity.NuclearFuelReprocessor), nameof(FNResourceGenerator)
+            nameof(AntimatterGenerator), nameof(FNResourceGenerator)
         };
 
         /// <summary>Whether the counters count this process: a refinery activity's class or a factory.</summary>
