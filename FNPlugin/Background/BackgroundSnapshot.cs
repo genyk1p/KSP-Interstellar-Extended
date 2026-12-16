@@ -339,6 +339,8 @@ namespace FNPlugin.Background
                         reading.PowerIncomplete = true;
 
                     if (node.GetValue(Version) != CurrentVersion) continue;
+                    // an antimatter tank gives no power and is read by BackgroundContainment: its save error is its own
+                    if (node.GetValue(BackgroundConsumers.ConsumerMarker) == BackgroundContainment.Kind) continue;
                     if (node.HasValue(SaveError))
                     {
                         reading.Problems.Add(where + ": its background values were not saved (" + node.GetValue(SaveError) + ")");

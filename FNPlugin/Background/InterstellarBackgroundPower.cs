@@ -45,6 +45,15 @@ namespace FNPlugin.Background
             public ProtoVessel Snapshot;
             public BackgroundSnapshot.VesselReading Reading;
             public List<BackgroundConsumers.Consumer> Consumers;
+            /// <summary>Antimatter tanks the step keeps (BackgroundContainment); empty when they are taken as powered.</summary>
+            public List<BackgroundContainment.Tank> Tanks = new List<BackgroundContainment.Tank>();
+            /// <summary>The battery at the step before and that step's length: the drain the containment warns of.</summary>
+            public double PreviousEc = double.NaN;
+            public double PreviousElapsed;
+            /// <summary>The tanks' next judgement is taken as powered: the plant covered them by itself in the step before, or that
+            /// step failed (KSPIE made nothing in it, the battery it drained says nothing of the tanks).</summary>
+            public bool TanksPowered;
+            public string LastContainmentError;
             public double LastStepTime = double.NaN;
             public ElectricDemand Demand = new ElectricDemand();
             public string LastCondition = "";
@@ -90,6 +99,8 @@ namespace FNPlugin.Background
                 // the very end of Step), so the modules' own catch-up on load still bills this time. The battery
                 // measurement starts again: the step it was asked for did not happen.
                 run.Demand = new ElectricDemand();
+                run.TanksPowered = true;
+                run.PreviousEc = double.NaN;
                 var message = e.GetType().Name + ": " + e.Message;
                 info?.SetValue("bgError", message, true);
                 if (message != run.LastError)
@@ -106,6 +117,8 @@ namespace FNPlugin.Background
         {
             var reading = BackgroundSnapshot.Read(v.protoVessel, PhysicsGlobals.SpaceTemperature);
             var consumers = BackgroundConsumers.Read(v, v.protoVessel);
+            var unreadTanks = new List<string>();
+            var tanks = BackgroundContainment.Read(v.protoVessel, unreadTanks);
 
             string leaveAll = null;
             if (consumers.Unmodelled.Count > 0)
@@ -128,6 +141,18 @@ namespace FNPlugin.Background
             foreach (var billed in consumers.BilledOnly)
                 Debug.Log("[KSPI]: background power of " + v.vesselName + ": billed only - " + billed);
 
+            // Antimatter tanks are not consumers of the plant (a tank must not send a vessel with power not known completely to
+            // its catch-up). Whether they have power is read from the battery, which an unknown or caught-up source would drain
+            // falsely: then they are taken as powered and their reserve is not touched (todo/kspie-antimatter-background-tz.md, 5).
+            foreach (var name in unreadTanks)
+                Debug.LogWarning("[KSPI]: background power of " + v.vesselName + ": antimatter containment of " + name + " taken as powered - its values do not read");
+            if (tanks.Count > 0 && (leaveAll != null || reading.PowerIncomplete))
+            {
+                Debug.Log("[KSPI]: background power of " + v.vesselName + ": antimatter containment of " + tanks.Count + " tank(s) taken as powered - "
+                    + (leaveAll ?? "the vessel's power is not known completely"));
+                tanks.Clear();
+            }
+            run.Tanks = tanks;
             run.Consumers = consumers.Consumers;
             run.Reading = reading;
         }
@@ -140,7 +165,7 @@ namespace FNPlugin.Background
             var consumers = run.Consumers;
             var reactorCount = spec.Reactors.Count;
             var receivers = reading.Receivers;
-            if (reactorCount == 0 && consumers.Count == 0 && receivers.Count == 0)
+            if (reactorCount == 0 && consumers.Count == 0 && receivers.Count == 0 && run.Tanks.Count == 0)
                 return;
 
             // --- demands, on the stock at the start of the step. A consumer that throws leaves the whole plant to its
@@ -164,6 +189,12 @@ namespace FNPlugin.Background
 
             available.TryGetValue(ElectricCharge, out var electricAmount);
             reading.Capacity.TryGetValue(ElectricCharge, out var electricCapacity);
+
+            // --- antimatter containment: the reserve for the step before (from the battery now) and what the tanks ask for this
+            // one, EC/s. The generators serve it with the battery charge, before every consumer; what they cannot give, the tanks
+            // take from the battery down to empty (Kerbalism's solar panels and the like count there too).
+            var containmentEc = BackgroundContainment.Prepare(run.Tanks, electricAmount, electricCapacity, elapsed, run.TanksPowered, freePower);
+            var secondsLeft = ContainmentRule.SecondsLeft(run.PreviousEc, electricAmount, run.PreviousElapsed);
 
             // --- beamed power (A3): what each receiver can take now (BackgroundBeams.Receive never throws). A thermal
             // receiver's power is its pseudo-reactor's thermal power for this step; electric receivers give megajoules.
@@ -203,7 +234,7 @@ namespace FNPlugin.Background
             if (hasPlant)
             {
                 requestedEcPerSecond = run.Demand.Request(electricAmount, electricCapacity, elapsed);
-                var electricChargeMW = requestedEcPerSecond / GameConstants.ecPerMJ;
+                var electricChargeMW = (requestedEcPerSecond + containmentEc) / GameConstants.ecPerMJ;
                 // the transmitter and the factories ask for slider × min(capacity, stable supply) on a loaded vessel
                 if (!freePower)
                     CapByStableSupply(spec, demands, receiverElectricMW, receiverHeatMW, electricChargeMW);
@@ -243,6 +274,10 @@ namespace FNPlugin.Background
             var electricChargeNetMW = allocation.ElectricChargeMW - batteryDrawnMW;
             if (electricChargeNetMW != 0)
                 Add(rates, ElectricCharge, electricChargeNetMW * GameConstants.ecPerMJ);
+            if (containmentEc > 0)
+                Add(rates, ElectricCharge, -containmentEc);
+            // the broker's ElectricCharge stays a net production: Kerbalism does not cut it, the tanks have all they asked
+            var tanksCovered = containmentEc > 0 && electricChargeNetMW * GameConstants.ecPerMJ >= containmentEc * (1 - 1e-9);
 
             // --- consumers, one after another on a ledger that starts from the stock after the reactors' share of the
             // step (fuel they burn is not there for a refinery, products they make are). One that throws leaves the
@@ -314,6 +349,8 @@ namespace FNPlugin.Background
             info.SetValue("bgBilledOnlyMW", BackgroundSnapshot.Number(billedMW), true);
             info.SetValue("bgBatteryMW", BackgroundSnapshot.Number(batteryDrawnMW), true);
             info.SetValue("bgConsumers", ran.Count.ToString(), true);
+            if (run.Tanks.Count > 0)
+                info.SetValue("bgContainmentEc", BackgroundSnapshot.Number(containmentEc), true);
             if (reactorCount > 0)
             {
                 info.SetValue("bgRequestedMW", BackgroundSnapshot.Number(state.RequestedElectricMW), true);
@@ -364,9 +401,23 @@ namespace FNPlugin.Background
                 pair.Key.CommitBilled(context, pair.Value);
             foreach (var intake in intakes)
                 BackgroundBeams.Commit(intake);
+            var containmentError = BackgroundContainment.Commit(v, run.Tanks, secondsLeft);
+            if (containmentError != run.LastContainmentError)
+            {
+                run.LastContainmentError = containmentError;
+                if (containmentError != null)
+                    Debug.LogError("[KSPI]: background antimatter containment of " + v.vesselName + ": " + containmentError);
+            }
+            if (containmentError != null) info.SetValue("bgContainmentError", containmentError, true);
+            else if (info.HasValue("bgContainmentError")) info.RemoveValue("bgContainmentError");
+            run.TanksPowered = tanksCovered;
+            run.PreviousEc = electricAmount;
+            run.PreviousElapsed = elapsed;
 
+            // the battery change is measured against what we made minus what the KSPIE consumers and the tanks took from it
             if (hasPlant)
-                run.Demand.Produced(electricAmount, allocation.ElectricChargeMW * GameConstants.ecPerMJ, elapsed, batteryDrawnMW * GameConstants.ecPerMJ);
+                run.Demand.Produced(electricAmount, allocation.ElectricChargeMW * GameConstants.ecPerMJ, elapsed,
+                    batteryDrawnMW * GameConstants.ecPerMJ + containmentEc, containmentEc);
             foreach (var rate in rates)
                 if (rate.Value != 0)
                     requests.Add(rate);
@@ -428,6 +479,11 @@ namespace FNPlugin.Background
             run.Reading.LeaveAllToCatchUp("consumer " + consumer.Name + " failed");
             run.Consumers.Clear();
             run.Demand = new ElectricDemand();
+            // nothing charges the battery in the background any more: the tanks are taken as powered (spec, rule 5)
+            if (run.Tanks.Count > 0)
+                Debug.Log("[KSPI]: background power of " + v.vesselName + ": antimatter containment of " + run.Tanks.Count
+                    + " tank(s) taken as powered - consumer " + consumer.Name + " failed");
+            run.Tanks = new List<BackgroundContainment.Tank>();
         }
 
         /// <summary>

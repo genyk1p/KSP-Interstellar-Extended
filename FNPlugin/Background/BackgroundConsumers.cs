@@ -216,6 +216,8 @@ namespace FNPlugin.Background
                         continue;
                     }
                     var kind = node.GetValue(ConsumerMarker);
+                    // an antimatter tank is no consumer of the plant: BackgroundContainment reads it (a broken one is taken as powered)
+                    if (kind == BackgroundContainment.Kind) continue;
                     if (node.HasValue(BackgroundSnapshot.SaveError))
                     {
                         reading.Unmodelled.Add(where + ": its background values were not saved");

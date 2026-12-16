@@ -183,6 +183,33 @@ commit `3b495342` (upstream master on 2026-10-31).
   DEAD (recovered or terminated in the tracking station, merged by docking): upstream they stayed listed with their
   last power and the receivers' routing threw on their destroyed transform. Until it has filled its lists on the first
   frames of a scene, a receiver keeps its last intake (kept across scenes, emptied when another save folder is loaded).
+- Antimatter containment of unloaded vessels with Kerbalism (`Background/BackgroundContainment.cs`,
+  `Background/Core/ContainmentRule.cs`, `todo/kspie-antimatter-background-tz.md` in the main repo): upstream an unloaded
+  AntimatterStorageTank kept its antimatter for free and did not catch up on load. Now the tank writes at save time how its
+  containment power is figured (`bgConsumer = Containment`, `bgChargeNeeded`, `bgFeelsGeeForce`, `bgGeeForce`, `bgTemperature`,
+  `bgMinimum`, `bgMaxCharge`; `bgDemandKW` for values saved without them), every part with the module gets
+  `InterstellarBackgroundPower` (`Patches/BackgroundPower.cfg`), and the vessel's background step asks that power for the
+  tank's fill at the step (a factory may fill it, a reactor drain it) — twice while the reserve is below its maximum, as a
+  loaded tank — together with the battery charge the generators serve before any KSPIE consumer; what they cannot give comes
+  from the battery down to empty (Kerbalism's solar panels count there too). The tanks are not consumers of the plant: a
+  tank, even one whose values were not saved, does not send a vessel to its catch-up. Whether the power was there is known
+  one step late: the plant covered the tanks by itself (the broker's ElectricCharge stayed a net production), else the
+  battery was not found empty (Kerbalism cuts consumers short only then). The reserve (`chargeStatus`, which the loaded tank
+  goes on from) holds or refills; an interval that asked twice and ran the battery empty holds and the next one asks once;
+  the first interval that asked once without power spends nothing — time warp stops (the stock «warp to» is cancelled first)
+  and a message names the vessel, the tank and the reserve — and neither does the interval asked in that same call (it has
+  passed at the old rate); from then on the tank asks once and each interval without power runs the reserve down a second a
+  second; power coming back arms the warning again. A battery that would run empty within a game day at the drain seen is
+  said once per such drain, without stopping warp. At 0 the vessel is destroyed at the next frame (`Vessel.Die`, outside
+  Kerbalism's loop over the vessels; queued before anything is said), with a message; a tank that destroys only itself (none
+  of the antimatter tanks) loses its antimatter instead. Taken as powered, the reserve not touched, one line in KSP.log: a
+  vessel left to its catch-up (also when a consumer fails during a run) or whose power is not known completely (above), a
+  tank whose values do not read, no battery at all, the infinite electricity cheat; a step that fails is not judged.
+  A tank saved before this version keeps its reserve until the vessel is loaded once. Metallic hydrogen tanks (same base
+  class) are not modelled. Kerbalism's VAB planner shows the containment's power (`PlannerUpdate`; a tank that feels gee
+  force at 1 g). `ElectricDemand.Produced` takes what was asked beyond its request (the tanks), so a plant short of the tanks
+  counts as limited. Loaded tank (upstream bug): whether the reserve is full was taken after the frame's drain, so a full
+  tank always asked twice its power, the half thrown away; it is taken before the drain now (a full AP-BEC-3: 10 EC/s, not 20).
 - Clearer heat windows (cooling step 5, `todo/cooling-unification.md` in the main repo):
   - radiator part window (`FNRadiator`): on top the cooling and automation switches, "Sheds X (up to Y at a full heat
     bar)", the temperature against the current limit (coloured; the atmosphere limit marked), the kind and its maximum

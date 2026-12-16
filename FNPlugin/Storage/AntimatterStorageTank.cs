@@ -2,6 +2,8 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text;
+using FNPlugin.Background;
+using FNPlugin.Background.Core;
 using FNPlugin.Constants;
 using FNPlugin.Powermanagement;
 using FNPlugin.Resources;
@@ -228,6 +230,7 @@ namespace FNPlugin.Storage
         public override void OnLoad(ConfigNode node)
         {
             base.OnLoad(node);
+            _loadedBackgroundValues = BackgroundSnapshot.CopyBackgroundValues(node);
 
             var displayName = GetModuleDisplayName();
             var className = GetType().Name;
@@ -656,6 +659,7 @@ namespace FNPlugin.Storage
             MaintainContainment();
 
             ExplodeContainer();
+            _backgroundReady = true;
         }
 
         [KSPEvent(groupName = Group, groupDisplayName = GroupTitle, guiActive = true, guiName = "#LOC_KSPIE_AntimatterStorageTank_SelfDestruct", active = true)]//Self Destruct
@@ -676,6 +680,9 @@ namespace FNPlugin.Storage
             if (antimatterResource == null)
                 return;
 
+            // fork: whether the reserve is full is taken before this frame's drain — after it, it never was, and a full tank
+            // asked twice its power for ever (the extra thrown away by the clamp below); the background asks the same
+            var fullBeforeDrain = chargeStatus >= maxCharge;
             if (chargeStatus > 0 && antimatterResource.amount > _minimumAntimatterAmount)
             {
                 // chargeStatus is in seconds
@@ -692,7 +699,7 @@ namespace FNPlugin.Storage
 
             if (effectivePowerNeeded > 0.0)
             {
-                double powerRequest = (chargeStatus >= maxCharge ? 1.0 : 2.0) * effectivePowerNeeded;
+                double powerRequest = (fullBeforeDrain ? 1.0 : 2.0) * effectivePowerNeeded;
                 double chargeToAdd = TimeWarp.fixedDeltaTime * ConsumeMegawatts(powerRequest / GameConstants.ecPerMJ, true, true, true) * GameConstants.ecPerMJ / effectivePowerNeeded;
                 chargeStatus += chargeToAdd;
 
@@ -816,6 +823,81 @@ namespace FNPlugin.Storage
             }
 
             part.explode();
+        }
+
+        // ---------------------------------------------------------------- background containment with Kerbalism (fork)
+
+        // The values written for the background step (FNPlugin.Background.BackgroundContainment): kept from OnLoad so that a
+        // save before the module ran writes them back; written fresh once it ran (BackgroundSnapshot.Save).
+        private ConfigNode _loadedBackgroundValues;
+        private bool _backgroundReady;
+        private bool _backgroundErrorLogged;
+        private bool _plannerErrorLogged;
+
+        public override void OnSave(ConfigNode node)
+        {
+            base.OnSave(node);
+            // antimatter tanks only (a metallic hydrogen tank destroys only itself: not modelled unloaded), in flight
+            if (!(this is AntimatterStorageTank) || !HighLogic.LoadedSceneIsFlight)
+                return;
+            BackgroundSnapshot.Save(this, node, _backgroundReady, _loadedBackgroundValues, SaveBackgroundValues, ref _backgroundErrorLogged);
+            // what a background step had pending belongs to the time before the vessel was loaded: a loaded tank starts afresh
+            if (node.HasValue(BackgroundSnapshot.Version))
+            {
+                node.SetValue(BackgroundContainment.Pending, "0", true);
+                node.SetValue(BackgroundContainment.PendingCharging, "False", true);
+                node.SetValue(BackgroundContainment.Warned, "False", true);
+                node.SetValue(BackgroundContainment.LowEcSaid, "False", true);
+                node.SetValue(BackgroundContainment.Forgive, "False", true);
+                node.SetValue(BackgroundContainment.AskOnce, "False", true);
+            }
+        }
+
+        /// <summary>What the tank needs to hold its reserve as it is now (MaintainContainment's power), kW; 0 without antimatter
+        /// above the minimum. <paramref name="geeForce"/> and <paramref name="temperature"/> — for the tanks that feel them.</summary>
+        private double ContainmentDemandKW(PartResource antimatter, double geeForce, double temperature)
+        {
+            if (antimatter == null || antimatter.maxAmount <= 0 || antimatter.amount <= _antimatterDensityModifier * antimatter.maxAmount)
+                return 0;
+            return ContainmentRule.DemandKW(chargeNeeded, antimatter.amount / antimatter.maxAmount, canExplodeFromGeeForce, geeForce, temperature);
+        }
+
+        private void SaveBackgroundValues(ConfigNode node)
+        {
+            var antimatter = _antimatterDefinition == null ? null : part.Resources.Get(_antimatterDefinition.id);
+            node.SetValue(BackgroundConsumers.ConsumerMarker, BackgroundContainment.Kind, true);
+            node.SetValue(BackgroundContainment.DemandKW, BackgroundSnapshot.Number(ContainmentDemandKW(antimatter, currentGeeForce, part.temperature)), true);
+            node.SetValue(BackgroundContainment.Minimum, BackgroundSnapshot.Number(antimatter == null ? 0 : _antimatterDensityModifier * antimatter.maxAmount), true);
+            // the power is figured again from the fill at each background step (a factory fills the tank, a reactor drains it)
+            node.SetValue(BackgroundContainment.ChargeNeeded, BackgroundSnapshot.Number(chargeNeeded), true);
+            node.SetValue(BackgroundContainment.FeelsGeeForce, canExplodeFromGeeForce.ToString(), true);
+            node.SetValue(BackgroundContainment.GeeForce, BackgroundSnapshot.Number(currentGeeForce), true);
+            node.SetValue(BackgroundContainment.Temperature, BackgroundSnapshot.Number(part.temperature), true);
+            node.SetValue(BackgroundContainment.ResourceKey, resourceName, true);
+            node.SetValue(BackgroundContainment.MaxCharge, BackgroundSnapshot.Number(maxCharge), true);
+            node.SetValue(BackgroundContainment.DestroyVessel, destroyVesselOnExplode.ToString(), true);
+        }
+
+        /// <summary>Kerbalism planner in the VAB: the electricity that holds the containment with the tank's contents (a tank that
+        /// feels gee force: at 1 g).</summary>
+        public string PlannerUpdate(List<KeyValuePair<string, double>> resourceChangeRequest, CelestialBody body, Dictionary<string, double> environment)
+        {
+            try
+            {
+                var antimatter = _antimatterDefinition == null ? null : part.Resources.Get(_antimatterDefinition.id);
+                var demand = ContainmentDemandKW(antimatter, 1, part.temperature > 0 ? part.temperature : 300);
+                if (demand > 0)
+                    resourceChangeRequest.Add(new KeyValuePair<string, double>("ElectricCharge", -demand));
+            }
+            catch (Exception e)
+            {
+                if (!_plannerErrorLogged)
+                {
+                    _plannerErrorLogged = true;
+                    Debug.LogError("[KSPI]: antimatter containment in the planner of " + part?.partInfo?.name + ": " + e);
+                }
+            }
+            return Localizer.Format("#LOC_KSPIE_BgContainment_Planner");
         }
 
         public override string GetInfo()
