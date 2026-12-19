@@ -481,6 +481,11 @@ commit `3b495342` (upstream master on 2026-10-31).
   window to the master and forgets its charging and a warp it was starting; a slave made master does not resume an old charging by
   itself; the controls of every drive are set again (also after a load, where OnStart set them before it chose the master). A slave
   draws no window, and what its part menu or action groups do (charging, warp, speed, antigravity, the window) goes to the master.
+- The ISRU refinery makes as much of its product as it gets of its power (KNOWN_ISSUES.md L13, todo/kspie-refinery-slider.md of the main
+  project): the power slider was multiplied in again, half the power made a quarter or an eighth of the product. One formula,
+  `Background/Core/RefineryRates.cs` (tests in `Background.Tests`), for the loaded refinery (`InterstellarRefinery.FixedUpdate`), its
+  catch-up on load and the background model. At full slider nothing changes. The hydrazine process (`PeroxideProcess`) counts the size of the refinery
+  (`baseProduction`) like the others: it made as much in a small hexagon as in a full-size refinery, at a tenth of the power.
 
 ## Merged upstream after 1.29.6 and not released (included here)
 

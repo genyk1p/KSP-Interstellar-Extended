@@ -345,8 +345,8 @@ namespace FNPlugin.Background
                 // some activities read their stock only here (the Haber process: available hydrogen and nitrogen, room
                 // for ammonia); on a loaded vessel the refinery window calls it every frame
                 _activity.HasActivityRequirements();
-                _activity.UpdateFrame(_requestedRatio * _receivedRatio * _productionModifier, _requestedRatio * _receivedRatio,
-                    _requestedRatio * _productionModifier, _overflow, step.Elapsed);
+                var rates = new RefineryRates(_receivedRatio, _productionModifier);
+                _activity.UpdateFrame(rates.RateMultiplier, rates.PowerFraction, rates.ProductionModifier, _overflow, step.Elapsed);
             }
 
             public override void Commit(StepContext step, string nowText)

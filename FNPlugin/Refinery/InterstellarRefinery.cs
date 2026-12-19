@@ -1,6 +1,7 @@
 ﻿using System;
 using System.Collections.Generic;
 using System.Linq;
+using FNPlugin.Background.Core;
 using FNPlugin.Constants;
 using FNPlugin.Powermanagement;
 using FNPlugin.Refinery.Activity;
@@ -209,16 +210,16 @@ namespace FNPlugin.Refinery
                     ScreenMessages.PostScreenMessage(message, 20, ScreenMessageStyle.LOWER_CENTER);
                 }
 
-                var productionModifier = productionMult * baseProduction;
+                var rates = new RefineryRates(lastPowerRatio, productionMult * baseProduction);
                 if (lastActivityName == "Atmospheric Extraction")
-                    ((AtmosphereProcessor) currentActivity).ExtractAir(lastPowerRatio * productionModifier,
-                        lastPowerRatio, productionModifier, lastOverflowSettings, timeDifference, true);
+                    ((AtmosphereProcessor) currentActivity).ExtractAir(rates.RateMultiplier,
+                        rates.PowerFraction, rates.ProductionModifier, lastOverflowSettings, timeDifference, true);
                 else if (lastActivityName == "Seawater Extraction")
-                    ((OceanProcessor) currentActivity).ExtractSeawater(lastPowerRatio * productionModifier,
-                        lastPowerRatio, productionModifier, lastOverflowSettings, timeDifference, true);
+                    ((OceanProcessor) currentActivity).ExtractSeawater(rates.RateMultiplier,
+                        rates.PowerFraction, rates.ProductionModifier, lastOverflowSettings, timeDifference, true);
                 else
-                    currentActivity.UpdateFrame(lastPowerRatio * productionModifier, lastPowerRatio,
-                        productionModifier, lastOverflowSettings, timeDifference, true);
+                    currentActivity.UpdateFrame(rates.RateMultiplier, rates.PowerFraction,
+                        rates.ProductionModifier, lastOverflowSettings, timeDifference, true);
             }
         }
 
@@ -283,9 +284,10 @@ namespace FNPlugin.Refinery
 
             utilisationPercentage = receivedPowerRatio * 100;
 
-            var productionModifier = productionMult * baseProduction;
+            // the slider is in the received ratio already (powerRequest above)
+            var rates = new RefineryRates(receivedPowerRatio, productionMult * baseProduction);
 
-            currentActivity.UpdateFrame(requestedPowerRatio * receivedPowerRatio * productionModifier, requestedPowerRatio * receivedPowerRatio, requestedPowerRatio * productionModifier, _overflowAllowed, fixedDeltaTime);
+            currentActivity.UpdateFrame(rates.RateMultiplier, rates.PowerFraction, rates.ProductionModifier, _overflowAllowed, fixedDeltaTime);
 
             lastPowerRatio = receivedPowerRatio; // save the current power ratio in case the vessel is unloaded
             lastOverflowSettings = _overflowAllowed; // save the current overflow settings in case the vessel is unloaded

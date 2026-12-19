@@ -83,7 +83,7 @@ namespace FNPlugin.Refinery.Activity
         public override void UpdateFrame(double rateMultiplier, double powerFraction, double productionModifier, bool allowOverflow, double fixedDeltaTime, bool isStartup = false)
         {
             _effectiveMaxPower = PowerRequirements * productionModifier;
-            _current_power = PowerRequirements * powerFraction;
+            _current_power = _effectiveMaxPower * powerFraction; // was PowerRequirements: every refinery made as much as a full-size one
             _current_rate = CurrentPower / EnergyPerTon;
 
             // determine how much resource we have

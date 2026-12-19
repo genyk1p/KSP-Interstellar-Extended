@@ -100,6 +100,7 @@
     <Compile Include="Background\Core\CryostatRule.cs" />
     <Compile Include="Background\Core\ElectricDemand.cs" />
     <Compile Include="Background\Core\PowerAllocation.cs" />
+    <Compile Include="Background\Core\RefineryRates.cs" />
     <Compile Include="Background\Core\ResourceLedger.cs" />
     <Compile Include="Background\Core\SteadyStateSolver.cs" />
     <Compile Include="Background\Core\StepPlan.cs" />
