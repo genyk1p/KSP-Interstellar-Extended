@@ -486,6 +486,18 @@ commit `3b495342` (upstream master on 2026-10-31).
   `Background/Core/RefineryRates.cs` (tests in `Background.Tests`), for the loaded refinery (`InterstellarRefinery.FixedUpdate`), its
   catch-up on load and the background model. At full slider nothing changes. The hydrazine process (`PeroxideProcess`) counts the size of the refinery
   (`baseProduction`) like the others: it made as much in a small hexagon as in a full-size refinery, at a tenth of the power.
+- Honest energy stores (todo/battery-tz.md Т-Б5 of the main project; numbers — its economy model; 2026-12-22): the seven stores and the three cabins with a store of
+  their own hold what real lithium-ion, lithium-air batteries and super capacitors of their mass would (`Patches/HonestStorage.cfg`; the cabins — in their part
+  files): EC2502 625 -> 400 kWh, EC2503 750 -> 198 kWh and 1 -> 0.595 t, the lithium rover adaptor 100 -> 32 kWh, the super capacitors 6 to 8 times less, the IXS command
+  module 8000 -> 128 kWh and 800 -> 3.68 MJ, the command centre dome 1000 -> 48 kWh and 1000 -> 1.29 MJ, the centrifuge ring 4000 -> 320 kWh. The lithium ones cost what they are worth.
+  The dome's charge buffer no longer follows the time warp (`maintainsBuffer = false` of its `FNBatteryGenerator`): 2 800 EC at any warp.
+  - A B9PartSwitch switch `batteryMode` on the stores: «as in KSPIE» (kWh or MJ, for the mod's engines and machines) or «plain electric charge» (EC, no KSPIE module: works
+    under Kerbalism in the background too). The subtype switches `FNBatteryGenerator` and the buffer off by `isEnabled`; both now do nothing then
+    (`FNBatteryGenerator.OnFixedUpdateResourceSuppliable`, `InterstellarDynamicResourceBuffer.FixedUpdate`): KSP still calls a manager's supplier whose module is off.
+  - EC2502 works under Kerbalism again (`Patches/IFS.cfg`): its generator and buffers were removed there, its kWh fed nobody.
+- Two batteries of our own (`Parts/Electrical/Batteries/Batteries.cfg`, Т-Б6): `kspieBatteryRadial` (0.6 m, the model of EC2501-rad-1) and `kspieBatteryDisc` (2.5 m, the
+  model of EC2502), plain electric charge, the cells by a B9PartSwitch switch `batteryFill` (moduleID; Homestead tells a copy's type by it): nickel-cadmium, nickel-hydrogen, lithium-ion, lithium-air,
+  solid state. The last three open with their tech nodes by three part upgrades; a new part takes the best open one but lithium-air (60 cycles). They need B9PartSwitch.
 
 ## Merged upstream after 1.29.6 and not released (included here)
 

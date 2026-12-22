@@ -11,6 +11,10 @@ namespace InterstellarFuelSwitch
 
         public void FixedUpdate()
         {
+            // switched off by a part switch: the resource is the store itself now, not a buffer of this size (Patches/HonestStorage.cfg)
+            if (!isEnabled)
+                return;
+
             if (bufferSize <= 0)
                 return;
 

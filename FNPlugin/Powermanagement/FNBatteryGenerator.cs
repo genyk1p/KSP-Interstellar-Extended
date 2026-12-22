@@ -85,6 +85,10 @@ namespace FNPlugin.Powermanagement
 
         public override void OnFixedUpdateResourceSuppliable(double fixedDeltaTime)
         {
+            // Switched off by a part switch (B9PartSwitch: the store holds plain electric charge now, Patches/HonestStorage.cfg). The supply
+            // manager took this module in OnStart and calls it all the same; without its resource it would supply its full power from nothing.
+            if (!isEnabled) return;
+
             fuelRatio = double.MaxValue;
             powerSupply = 0;
             wasteheat = 0;
