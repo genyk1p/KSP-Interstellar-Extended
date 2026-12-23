@@ -498,6 +498,10 @@ commit `3b495342` (upstream master on 2026-10-31).
 - Two batteries of our own (`Parts/Electrical/Batteries/Batteries.cfg`, Т-Б6): `kspieBatteryRadial` (0.6 m, the model of EC2501-rad-1) and `kspieBatteryDisc` (2.5 m, the
   model of EC2502), plain electric charge, the cells by a B9PartSwitch switch `batteryFill` (moduleID; Homestead tells a copy's type by it): nickel-cadmium, nickel-hydrogen, lithium-ion, lithium-air,
   solid state. The last three open with their tech nodes by three part upgrades; a new part takes the best open one but lithium-air (60 cycles). They need B9PartSwitch.
+- Atmospheres (`PlanetResourceData/atmosphericresourcedefinitions.cfg`; todo/contracts-tz.md, КТР-0 of the main project; 2026-12-23): Jool has as much helium-3 as Jupiter in the same file,
+  0.0000161 instead of 0.0009714 (Galileo probe: He-3 / He-4 = 1.66e-4, Mahaffy et al. 1998). Two bodies had a resource written twice — Jupiter's helium-3 and Venus's carbon monoxide under the name of
+  its carbon dioxide (now `LqdCO`, like every other body's). The reader builds a dictionary by the resource's name and threw on the repeat, so the whole template came out empty, and it is the
+  template the game takes for hot planets («like Venus») and for gas giants without a list of their own («like Jupiter»).
 
 ## Merged upstream after 1.29.6 and not released (included here)
 
