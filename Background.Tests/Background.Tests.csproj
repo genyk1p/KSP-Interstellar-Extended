@@ -2,7 +2,7 @@
 
   <!--
     Tests of the background (rails warp) model of the fork and other logic without KSP: files under
-    FNPlugin/Background/Core, FNPlugin/Propulsion/Core and FuelSwitch/Background reference no KSP or Unity
+    FNPlugin/Background/Core, FNPlugin/Refinery/Core, FNPlugin/Propulsion/Core and FuelSwitch/Background reference no KSP or Unity
     assembly and are linked in here.
     Run: dotnet test KSPMods/KSPIE/Background.Tests
     Not part of WarpPlugin.sln: build.ps1 builds the plugin only.
@@ -23,6 +23,7 @@
   <ItemGroup>
     <Compile Include="..\FNPlugin\Background\Core\*.cs" Link="Linked\%(Filename)%(Extension)" />
     <Compile Include="..\FuelSwitch\Background\*.cs" Link="Linked\FuelSwitch\%(Filename)%(Extension)" />
+    <Compile Include="..\FNPlugin\Refinery\Core\*.cs" Link="Linked\Refinery\%(Filename)%(Extension)" />
     <Compile Include="..\FNPlugin\Propulsion\Core\*.cs" Link="Linked\Propulsion\%(Filename)%(Extension)" />
   </ItemGroup>
 

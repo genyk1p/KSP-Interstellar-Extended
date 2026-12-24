@@ -185,6 +185,16 @@
     <Compile Include="Resources\AntimatterCollector.cs" />
     <Compile Include="Resources\AntimatterFactory.cs" />
     <Compile Include="Refinery\Activity\AtmosphereProcessor.cs" />
+    <Compile Include="Refinery\Core\AirCollecting.cs" />
+    <Compile Include="Refinery\Core\OrbitAir.cs" />
+    <Compile Include="Refinery\Core\ScoopRules.cs" />
+    <Compile Include="Refinery\ScoopConfig.cs" />
+    <Compile Include="Refinery\ScoopOrbitKeeping.cs" />
+    <Compile Include="Refinery\ScoopParameters.cs" />
+    <Compile Include="Refinery\ScoopTexts.cs" />
+    <Compile Include="Refinery\ScoopTrial.cs" />
+    <Compile Include="Background\LongPower.cs" />
+    <Compile Include="Background\ScoopConsumer.cs" />
     <Compile Include="Refinery\RefineryActivity.cs" />
     <Compile Include="Refinery\RefineryResources.cs" />
     <Compile Include="Refinery\TrialOutput.cs" />

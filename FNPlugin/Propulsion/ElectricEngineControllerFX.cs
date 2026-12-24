@@ -575,6 +575,9 @@ namespace FNPlugin.Propulsion
         // Steps on rails in a row without thrust (RailsBurn.NoThrust).
         private int _idleRailsSteps;
 
+        /// <summary>The Isp at the full throttle, s: with a gear the lowest, the propellant goes fastest (ScoopTrial).</summary>
+        public double LowestIsp => _modifiedEngineBaseIsp * _modifiedCurrentPropellantIspMultiplier * CurrentPropellantThrustMultiplier;
+
         public void ForgetRailsThrottle()
         {
             storedThrottle = 0;

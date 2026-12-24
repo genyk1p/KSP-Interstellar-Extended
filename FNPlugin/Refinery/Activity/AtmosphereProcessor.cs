@@ -4,6 +4,7 @@ using System.Globalization;
 using System.Linq;
 using FNPlugin.Constants;
 using FNPlugin.Extensions;
+using FNPlugin.Refinery.Core;
 using FNPlugin.Resources;
 using KSP.Localization;
 using UnityEngine;
@@ -167,6 +168,9 @@ namespace FNPlugin.Refinery.Activity
             PluginHelper.RunAnimation(animName, _scoopAnimation, -animSpeed, 1);
 
             isDeployed = false;
+            if (deployedMaxTemperature > 0)
+                part.skinMaxTemp = part.partInfo.partPrefab.skinMaxTemp;
+            part.FindModuleImplementing<ScoopOrbitKeeping>()?.DishFolds();
         }
 
         public override string Status => string.Copy(_status);
@@ -178,7 +182,7 @@ namespace FNPlugin.Refinery.Activity
             base.Initialize(localPart, controller);
 
             if (isDeployed && deployedMaxTemperature > 0)
-                part.skinTemperature = deployedMaxTemperature;
+                part.skinMaxTemp = deployedMaxTemperature;   // fork: it set the temperature, every load made an open dish glow at its limit
 
             _intakesList = _vessel.FindPartModulesImplementing<AtmosphericIntake>();
 
@@ -310,46 +314,103 @@ namespace FNPlugin.Refinery.Activity
             return tempAir;
         }
 
-        public void ExtractAir(double rateMultiplier, double powerFraction, double productionModifier, bool allowOverflow, double fixedDeltaTime, bool offlineCollecting)
+        /// <summary>The dish collects above the air by this process, without an engine: only with the difficulty setting off (ScoopParameters);
+        /// with it on, ScoopOrbitKeeping gives the gas there and this process nothing.</summary>
+        public static bool DishFreely => !ScoopParameters.Honest;
+
+        /// <summary>The button of this process in the part's menu: a dish above the air has another one («Collect gas»).</summary>
+        protected override bool OffersToggle => !(IsDish(_part) && _part.vessel != null && PlaceOf(_part.vessel) == AirPlace.Above && !DishFreely);
+
+        /// <summary>The part has the unfolding dish (the other parts with this process — an opening of 1 m²). A prefab answers too.</summary>
+        public static bool IsDish(Part part)
         {
-            // chem-tz 2.7 (1): the composition, and with it EnergyPerTon, comes first: the rate below divides by it. It used to
-            // be looked up after the rate and only while some tank had room
+            var processor = part != null ? part.FindModuleImplementing<AtmosphereProcessor>() : null;
+            return processor != null && !string.IsNullOrEmpty(processor.animName);
+        }
+
+        public static AirPlace PlaceOf(Vessel vessel) =>
+            AirCollecting.PlaceOf(vessel.LandedOrSplashed, vessel.mainBody.atmosphere, vessel.altitude, vessel.mainBody.atmosphereDepth);
+
+        /// <summary>Whether the process collects for the time its vessel is away — the same answer for the catch-up on load and for the background step that bills it.</summary>
+        public static bool RunsAway(Vessel vessel, bool dish) =>
+            AirCollecting.RunsAway(PlaceOf(vessel), dish, DishFreely, vessel.orbit != null && vessel.orbit.PeA >= vessel.mainBody.atmosphereDepth);
+
+        /// <summary>Null — the process may run where its vessel is; else why not, for the player (the refinery switches it off).</summary>
+        public string WhyNotHere()
+        {
+            var place = PlaceOf(_resources.Vessel);
+            if (AirCollecting.Runs(place, IsDish(_part), DishFreely)) return null;
+            return Localizer.Format(place == AirPlace.NoAir ? "#LOC_KSPIE_AtmosphericExtractor_NoAirHere"
+                : IsDish(_part) ? "#LOC_KSPIE_AtmosphericExtractor_DishNeedsEngine" : "#LOC_KSPIE_AtmosphericExtractor_OnlyDishAbove");
+        }
+
+        /// <summary>The orbit of a vessel against the turning air of its body.</summary>
+        public static OrbitAir OrbitAirOf(Vessel vessel)
+        {
+            var orbit = vessel.orbit;
+            var body = vessel.mainBody;
+            return new OrbitAir
+            {
+                GravParameter = body.gravParameter, SemiMajorAxis = orbit.semiMajorAxis, Eccentricity = orbit.eccentricity,
+                Inclination = orbit.inclination * Math.PI / 180, ArgumentOfPeriapsis = orbit.argumentOfPeriapsis * Math.PI / 180,
+                BodySpin = body.rotates && body.rotationPeriod != 0 ? 2 * Math.PI / body.rotationPeriod : 0, BodyRadius = body.Radius
+            };
+        }
+
+        /// <summary>The gas met by the process's own opening, t/s. On the ground the formula of the original Interstellar stays as it was (kilograms counted as tonnes,
+        /// СГ2 а): the field trial of the air and the plants on the ground are balanced on it.</summary>
+        private double OwnFlow(Vessel vessel, AirPlace place)
+        {
+            var opening = normalizedTime <= 0.2 ? 0 : _intakeModifier * Math.Sqrt((normalizedTime - 0.2) * 1.25);
+            if (place == AirPlace.Surface)
+                return AtmosphericFloatCurves.GetAtmosphericGasDensityKgPerCubicMeter(vessel) * (0.1 + vessel.obt_speed) * surfaceArea * opening;
+            if (place == AirPlace.NoAir) return 0;
+            // above the air the speed is worked out from the orbit: in OnStart (the catch-up) the vessel's own is still 0
+            var speed = place == AirPlace.Above
+                ? OrbitAirOf(vessel).Speed(vessel.orbit.TrueAnomalyAtUT(Planetarium.GetUniversalTime()))
+                : vessel.srfSpeed;
+            return AirCollecting.OwnFlow(place, IsDish(_part), DishFreely, AtmosphericFloatCurves.GetAtmosphericGasDensityKgPerCubicMeter(vessel),
+                0.1 + speed, surfaceArea, opening);
+        }
+
+        private void LookUpComposition(CelestialBody body)
+        {
             /* Now to get the actual percentages from AtmosphericResourceHandler Freethinker extended.
              * Calls getAtmosphericResourceContent which calls getAtmosphericCompositionForBody which (if there's no definition, i.e. we're using a custom solar system
              * with weird and fantastic new planets) in turn calls the new GenerateCompositionFromCelestialBody function Freethinker created, which creates a composition
              * for the upper-level functions based on the planet's size and temperatures. So even though this is calling one method, it's actually going through two or three
              *  total. Since we like CPUs and want to save them the hassle, let's close this off behind a cheap check.
             */
-            if (FlightGlobals.currentMainBody.flightGlobalsIndex != lastBodyID) // did we change a SOI since last time? If yes, get new percentages. Should work the first time as well, since lastBodyID starts as -1, while bodies in the list start at 0
+            if (body.flightGlobalsIndex != lastBodyID) // did we change a SOI since last time? If yes, get new percentages. Should work the first time as well, since lastBodyID starts as -1, while bodies in the list start at 0
             {
                 try
                 {
-                    Debug.Log("[KSPI]: looking up Atmosphere contents for " + FlightGlobals.currentMainBody.name);
+                    Debug.Log("[KSPI]: looking up Atmosphere contents for " + body.name);
 
                     // persistent only when AtmosphereProcessor is a MODULE in the part cfg; the activity InterstellarRefinery makes
                     // with new saves nothing and looks these up again after every load
-                    _ammoniaPercentage = AtmosphericResourceHandler.GetAtmosphericResourceContent(FlightGlobals.currentMainBody, _ammoniaResourceName);
-                    _argonPercentage = AtmosphericResourceHandler.GetAtmosphericResourceContent(FlightGlobals.currentMainBody, _argonResourceName);
-                    _chlorinePercentage = AtmosphericResourceHandler.GetAtmosphericResourceContent(FlightGlobals.currentMainBody, _chlorineResourceName);
-                    _monoxidePercentage = AtmosphericResourceHandler.GetAtmosphericResourceContent(FlightGlobals.currentMainBody, _monoxideResourceName);
-                    _dioxidePercentage = AtmosphericResourceHandler.GetAtmosphericResourceContent(FlightGlobals.currentMainBody, _dioxideResourceName);
-                    _helium3Percentage = AtmosphericResourceHandler.GetAtmosphericResourceContent(FlightGlobals.currentMainBody, _helium3ResourceName);
-                    _helium4Percentage = AtmosphericResourceHandler.GetAtmosphericResourceContent(FlightGlobals.currentMainBody, _helium4ResourceName);
-                    _hydrogenPercentage = AtmosphericResourceHandler.GetAtmosphericResourceContent(FlightGlobals.currentMainBody, _hydrogenResourceName);
-                    _methanePercentage = AtmosphericResourceHandler.GetAtmosphericResourceContent(FlightGlobals.currentMainBody, _methaneResourceName);
-                    _neonPercentage = AtmosphericResourceHandler.GetAtmosphericResourceContent(FlightGlobals.currentMainBody, _neonResourceName);
-                    _nitrogenPercentage = AtmosphericResourceHandler.GetAtmosphericResourceContent(FlightGlobals.currentMainBody, _nitrogenResourceName);
-                    _nitrogen15Percentage = AtmosphericResourceHandler.GetAtmosphericResourceContent(FlightGlobals.currentMainBody, _nitrogen15ResourceName);
-                    _oxygenPercentage = AtmosphericResourceHandler.GetAtmosphericResourceContent(FlightGlobals.currentMainBody, _oxygenResourceName);
-                    _waterPercentage = AtmosphericResourceHandler.GetAtmosphericResourceContent(FlightGlobals.currentMainBody, _waterResourceName);
-                    _heavywaterPercentage = AtmosphericResourceHandler.GetAtmosphericResourceContent(FlightGlobals.currentMainBody, _heavyWaterResourceName);
-                    _xenonPercentage = AtmosphericResourceHandler.GetAtmosphericResourceContent(FlightGlobals.currentMainBody, _xenonResourceName);
-                    _deuteriumPercentage = AtmosphericResourceHandler.GetAtmosphericResourceContent(FlightGlobals.currentMainBody, _deuteriumResourceName);
-                    _kryptonPercentage = AtmosphericResourceHandler.GetAtmosphericResourceContent(FlightGlobals.currentMainBody, _kryptonResourceName);
-                    _sodiumPercentage = AtmosphericResourceHandler.GetAtmosphericResourceContent(FlightGlobals.currentMainBody, _sodiumResourceName);
+                    _ammoniaPercentage = AtmosphericResourceHandler.GetAtmosphericResourceContent(body, _ammoniaResourceName);
+                    _argonPercentage = AtmosphericResourceHandler.GetAtmosphericResourceContent(body, _argonResourceName);
+                    _chlorinePercentage = AtmosphericResourceHandler.GetAtmosphericResourceContent(body, _chlorineResourceName);
+                    _monoxidePercentage = AtmosphericResourceHandler.GetAtmosphericResourceContent(body, _monoxideResourceName);
+                    _dioxidePercentage = AtmosphericResourceHandler.GetAtmosphericResourceContent(body, _dioxideResourceName);
+                    _helium3Percentage = AtmosphericResourceHandler.GetAtmosphericResourceContent(body, _helium3ResourceName);
+                    _helium4Percentage = AtmosphericResourceHandler.GetAtmosphericResourceContent(body, _helium4ResourceName);
+                    _hydrogenPercentage = AtmosphericResourceHandler.GetAtmosphericResourceContent(body, _hydrogenResourceName);
+                    _methanePercentage = AtmosphericResourceHandler.GetAtmosphericResourceContent(body, _methaneResourceName);
+                    _neonPercentage = AtmosphericResourceHandler.GetAtmosphericResourceContent(body, _neonResourceName);
+                    _nitrogenPercentage = AtmosphericResourceHandler.GetAtmosphericResourceContent(body, _nitrogenResourceName);
+                    _nitrogen15Percentage = AtmosphericResourceHandler.GetAtmosphericResourceContent(body, _nitrogen15ResourceName);
+                    _oxygenPercentage = AtmosphericResourceHandler.GetAtmosphericResourceContent(body, _oxygenResourceName);
+                    _waterPercentage = AtmosphericResourceHandler.GetAtmosphericResourceContent(body, _waterResourceName);
+                    _heavywaterPercentage = AtmosphericResourceHandler.GetAtmosphericResourceContent(body, _heavyWaterResourceName);
+                    _xenonPercentage = AtmosphericResourceHandler.GetAtmosphericResourceContent(body, _xenonResourceName);
+                    _deuteriumPercentage = AtmosphericResourceHandler.GetAtmosphericResourceContent(body, _deuteriumResourceName);
+                    _kryptonPercentage = AtmosphericResourceHandler.GetAtmosphericResourceContent(body, _kryptonResourceName);
+                    _sodiumPercentage = AtmosphericResourceHandler.GetAtmosphericResourceContent(body, _sodiumResourceName);
 
                     ApplyComposition();
-                    lastBodyID = FlightGlobals.currentMainBody.flightGlobalsIndex; // reassign the id of current body to the lastBodyID variable, ie. remember this planet, so that we skip this check next time!
+                    lastBodyID = body.flightGlobalsIndex; // reassign the id of current body to the lastBodyID variable, ie. remember this planet, so that we skip this check next time!
                 }
                 catch (Exception e)
                 {
@@ -360,6 +421,42 @@ namespace FNPlugin.Refinery.Activity
             }
             else if (!_compositionApplied)
                 ApplyComposition();
+        }
+
+        /// <summary>The body's gases this process stores and their shares by mass, 1 in all (or less: what it does not store); EnergyPerTon is for them.</summary>
+        public Dictionary<string, double> Composition(CelestialBody body)
+        {
+            LookUpComposition(body);
+            return new Dictionary<string, double>
+            {
+                { _ammoniaResourceName, _ammoniaPercentage }, { _argonResourceName, _argonPercentage }, { _chlorineResourceName, _chlorinePercentage },
+                { _dioxideResourceName, _dioxidePercentage }, { _helium3ResourceName, _helium3Percentage }, { _helium4ResourceName, _helium4Percentage },
+                { _hydrogenResourceName, _hydrogenPercentage }, { _methaneResourceName, _methanePercentage }, { _monoxideResourceName, _monoxidePercentage },
+                { _neonResourceName, _neonPercentage }, { _nitrogenResourceName, _nitrogenPercentage }, { _nitrogen15ResourceName, _nitrogen15Percentage },
+                { _oxygenResourceName, _oxygenPercentage }, { _waterResourceName, _waterPercentage }, { _heavyWaterResourceName, _heavywaterPercentage },
+                { _xenonResourceName, _xenonPercentage }, { _deuteriumResourceName, _deuteriumPercentage }, { _kryptonResourceName, _kryptonPercentage },
+                { _sodiumResourceName, _sodiumPercentage }
+            }.Where(gas => gas.Value > 0).ToDictionary(gas => gas.Key, gas => gas.Value);
+        }
+
+        /// <summary>The dish is open: a dish half open collects less and is not held by the model.</summary>
+        public bool Unfolded => isDeployed && _scoopAnimation != null && Opening() > 0.99;
+
+        /// <summary>0 — folded, 1 — open. A finished animation (and one just loaded) stands at 0: isDeployed tells which end that is.</summary>
+        private float Opening()
+        {
+            var time = _scoopAnimation[animName].normalizedTime;
+            return time <= 0 ? isDeployed ? 1 : 0 : time;
+        }
+
+        public void ExtractAir(double rateMultiplier, double powerFraction, double productionModifier, bool allowOverflow, double fixedDeltaTime, bool offlineCollecting)
+        {
+            // the vessel the part is on now: a process switched on before an undocking still remembers the old one in _vessel
+            var vesselNow = _resources.Vessel;
+            var place = PlaceOf(vesselNow);
+            // chem-tz 2.7 (1): the composition, and with it EnergyPerTon, comes first: the rate below divides by it. It used to
+            // be looked up after the rate and only while some tank had room
+            LookUpComposition(vesselNow.mainBody);
 
             _effectiveMaxPower = productionModifier * PowerRequirements;
             _current_power = _effectiveMaxPower * powerFraction;
@@ -396,25 +493,20 @@ namespace FNPlugin.Refinery.Activity
             }
 
             // determine the amount of resources needed for processing (i.e. intake atmosphere) that the vessel actually holds
-            _availableAtmosphereMass = _maxCapacityAtmosphereMass - _spareRoomAtmosphereMass;
-            if (_scoopAnimation != null)
-            {
-                var animationState = _scoopAnimation[animName];
-                normalizedTime = animationState.normalizedTime <= 0
-                    ? isDeployed ? 1 : 0
-                    : animationState.normalizedTime;
-            }
-            else
-                normalizedTime = 1;
+            // above the air only the dish's own flow counts: the intakes there report traces, kilograms as tonnes (СГ-Ф14)
+            _availableAtmosphereMass = place == AirPlace.Above ? 0 : _maxCapacityAtmosphereMass - _spareRoomAtmosphereMass;
+            normalizedTime = _scoopAnimation != null ? Opening() : 1;
 
             // intake can only function when heading towards orbital path
             _intakeModifier = _scoopAnimation == null ? 1 : Math.Max(0, Vector3d.Dot(part.transform.up, part.vessel.obt_velocity.normalized));
+            // the catch-up of a dish above the air (OnStart): the vessel has no velocity to compare with yet; it collected nose forward while it was here
+            if (offlineCollecting && place == AirPlace.Above)
+                _intakeModifier = 1;
 
             try
             {
                 // calculate build in scoop capacity
-                buildInAirIntake = normalizedTime <= 0.2 ? 0 :
-                    AtmosphericFloatCurves.GetAtmosphericGasDensityKgPerCubicMeter(_vessel) * (0.1 + _vessel.obt_speed) * surfaceArea * _intakeModifier * Math.Sqrt((normalizedTime - 0.2) * 1.25);
+                buildInAirIntake = OwnFlow(vesselNow, place);
             }
             catch (Exception e)
             {
@@ -454,7 +546,7 @@ namespace FNPlugin.Refinery.Activity
             {
                 if (offlineCollecting) // if we're collecting offline, we don't need to actually consume the resource, just provide the lines below with a number
                 {
-                    _atmosphereConsumptionRate = Math.Min(_current_rate, buildInAirIntake + GetTotalAirScoopedPerSecond());
+                    _atmosphereConsumptionRate = Math.Min(_current_rate, buildInAirIntake + (place == AirPlace.Surface ? GetTotalAirScoopedPerSecond() : 0));
                     ScreenMessages.PostScreenMessage(Localizer.Format("#LOC_KSPIE_AtmosphericExtractor_Postmsg1", _atmosphereResourceName, fixedDeltaTime.ToString("F0")), 60.0f, ScreenMessageStyle.UPPER_CENTER);//"The atmospheric extractor processed " +  + " for " +  + " seconds"
                 }
                 else

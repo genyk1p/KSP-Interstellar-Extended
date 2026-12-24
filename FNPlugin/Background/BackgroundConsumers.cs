@@ -20,7 +20,8 @@ namespace FNPlugin.Background
     /// - beamed power transmitters (A3): they take their power as loaded (transmission slider × min(capacity, the
     ///   plant's stable supply)) and the step writes the beam they send into their node (nuclear_power, kW; the saved
     ///   solar_power stays, KSPIE scales it by the sun), where KSPIE's BeamedPowerSources reads unloaded transmitters
-    ///   for the receivers; the beam generator's wear goes on in its own node.
+    ///   for the receivers; the beam generator's wear goes on in its own node;
+    /// - the keeping of a low orbit while a dish collects gas (ScoopOrbitKeeping): Background/ScoopConsumer.
     /// A consumer that ran moves its own catch-up time (the field its OnStart catches up from) to the step, so that
     /// loading the vessel does not produce the same time twice.
     /// A refinery activity that needs the loaded vessel (scoop and intakes, the reactors' own stores) is "billed only":
@@ -178,7 +179,8 @@ namespace FNPlugin.Background
             { "RegolithCollector", "bIsEnabled" },
             { "AntimatterFactory", "isActive" },
             { "MetallicHydrogenFactory", "isActive" },
-            { "AntimatterCollector", "active" }
+            { "AntimatterCollector", "active" },
+            { nameof(ScoopOrbitKeeping), nameof(ScoopOrbitKeeping.scoopKeeping) }
         };
 
         /// <summary>
@@ -231,6 +233,8 @@ namespace FNPlugin.Background
                             RecipeConsumer.Read(node, module.moduleName, where, reading);
                         else if (kind == TransmitterKind)
                             TransmitterConsumer.Read(protoVessel, node, where, reading);
+                        else if (kind == ScoopOrbitKeeping.ConsumerKind)
+                            ScoopConsumer.Read(vessel, protoVessel, node, where, reading);
                     }
                     catch (Exception e)
                     {
@@ -298,6 +302,11 @@ namespace FNPlugin.Background
                     return;
                 }
                 var prefab = part.partInfo?.partPrefab;
+                // a process that takes gas from outside gives nothing on load where it may not collect: nothing to pay for (the same answer as
+                // the catch-up's, InterstellarRefineryController.OnStart)
+                if (type == typeof(Refinery.Activity.AtmosphereProcessor)
+                    && !Refinery.Activity.AtmosphereProcessor.RunsAway(vessel, Refinery.Activity.AtmosphereProcessor.IsDish(prefab)))
+                    return;
                 if (!TryGet(node, PowerScale, out var powerScale) || !TryGet(node, ProductionModifier, out var productionModifier) || prefab == null)
                 {
                     reading.Unmodelled.Add(where + ": missing or unreadable refinery values");

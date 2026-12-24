@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Reflection;
 using UnityEngine;
 
@@ -21,6 +22,8 @@ namespace FNPlugin.Propulsion
     /// breaks (enforced, like KEF's material fatigue); KEF's 20 % explosion is not rolled on rails — a leniency of the rule.
     /// Ignitions are not counted on rails. Kerbalism's reliability panel of the vessel is refreshed as KEF does, at most twice
     /// a real second.
+    /// An engine that keeps a scoop's orbit (Refinery/ScoopOrbitKeeping) works while it is shut down: <see cref="AddKeeping"/> counts its hours at
+    /// any warp — KEF never counts a shut engine —, <see cref="AddToSnapshot"/> those of an unloaded vessel (Background/ScoopConsumer).
     /// </summary>
     public static class RailsWear
     {
@@ -117,12 +120,26 @@ namespace FNPlugin.Propulsion
             if (part == null || !(seconds > 0)) return;
             // KEF counts everywhere but a rails warp above 1× (KEF.cs RunningCheck): count only there, never both.
             if (TimeWarp.WarpMode != TimeWarp.Modes.HIGH || TimeWarp.CurrentRate <= 1f) return;
+            AddKeeping(part, seconds);
+        }
+
+        /// <summary>Whether engine failures are counted in this game (null — no, else KEF's settings).</summary>
+        static object Counting()
+        {
             Look();
-            if (!ready) return;
+            if (!ready) return null;
+            var pref = prefInstance.GetValue(null, null);
+            return pref != null && prefEnabled.GetValue(pref) is bool on && on ? pref : null;
+        }
+
+        /// <summary>The hours of an engine at any warp: it thrusts on rails (<see cref="Add"/>) or keeps an orbit shut down.</summary>
+        public static void AddKeeping(Part part, double seconds)
+        {
+            if (part == null || !(seconds > 0)) return;
             try
             {
-                var pref = prefInstance.GetValue(null, null);
-                if (pref == null || !(prefEnabled.GetValue(pref) is bool on) || !on) return;
+                var pref = Counting();
+                if (pref == null) return;
                 for (int i = 0; i < part.Modules.Count; i++)
                 {
                     var m = part.Modules[i];
@@ -145,25 +162,113 @@ namespace FNPlugin.Propulsion
                         enforceBreakdown.SetValue(m, true);
                         explode?.SetValue(m, false);
                         Debug.Log("[KSPI]: Э4 rails wear: " + part.partInfo?.name + " of " + part.vessel?.vesselName + ": burn time " +
-                                  burnt.ToString("F0") + " s (with the warp) past its failure point " + fail.ToString("F0") + " s — broken");
+                                  burnt.ToString("F0") + " s (with the warp and the keeping of an orbit) past its failure point " + fail.ToString("F0") + " s — broken");
                         breakMethod.Invoke(m, null);
                     }
                 }
             }
             catch (Exception e)
             {
-                string key = part.partInfo?.name ?? "";
-                if (warned.Add(key))
-                    Debug.LogError("[KSPI]: Э4 rails wear: " + key + " — burn time on rails not counted: " + e);
+                Warn(part.partInfo?.name, e);
             }
         }
 
-        /// <summary>KEF's own formula (KEF.cs RunningCheck); 0 — a member is missing, KEF draws it off rails.</summary>
-        static double DrawFailurePoint(PartModule m, double rated, object pref)
+        /// <summary>What is left of an engine: the hours it has worked, its failure point (0 — not drawn yet) and its rated hours, s; broken or not.</summary>
+        public struct Life
         {
-            if (quality == null || prefChance == null || qualityScale == null) return 0;
+            public double Worked, FailsAt, Rated;
+            public bool Broken;
+        }
+
+        /// <summary>Null — the engine has no failures here (no KEF, switched off in the difficulty settings, no limit).</summary>
+        public static Life? LifeOf(Part part)
+        {
+            if (part == null) return null;
+            try
+            {
+                if (Counting() == null) return null;
+                foreach (var m in part.Modules)
+                {
+                    if (m == null || m.moduleName != ModuleName || !kefType.IsInstanceOfType(m)) continue;
+                    double rated = (double)ratedDuration.GetValue(m);
+                    if (!(rated > 1)) continue;
+                    return new Life
+                    {
+                        Worked = (double)operationDuration.GetValue(m), FailsAt = (double)failDuration.GetValue(m), Rated = rated,
+                        Broken = (bool)broken.GetValue(m) || (bool)enforceBreakdown.GetValue(m)
+                    };
+                }
+            }
+            catch (Exception e)
+            {
+                Warn(part.partInfo?.name, e);
+            }
+            return null;
+        }
+
+        /// <summary>
+        /// The same hours for an engine of an unloaded vessel: into the EngineFailures node of its snapshot. Past the failure point the node is broken as KEF breaks it
+        /// (broken, enforce_breakdown: its OnStart shuts the engine). Null — no failures here; else the engine's life after it.
+        /// </summary>
+        public static Life? AddToSnapshot(ProtoPartSnapshot part, double seconds)
+        {
+            var name = part?.partInfo?.name;
+            try
+            {
+                var pref = Counting();
+                if (pref == null || part.partInfo?.partPrefab == null) return null;
+                PartModule prefab = null;
+                foreach (var m in part.partInfo.partPrefab.Modules)
+                    if (m != null && m.moduleName == ModuleName && kefType.IsInstanceOfType(m)) { prefab = m; break; }
+                var node = part.modules.Find(m => m.moduleName == ModuleName)?.moduleValues;
+                if (prefab == null || node == null) return null;
+                double rated = (double)ratedDuration.GetValue(prefab);
+                if (!(rated > 1)) return null;
+                var life = new Life { Rated = rated };
+                double Hours(string key) => node.HasValue(key) ? double.Parse(node.GetValue(key), NumberStyles.Float, CultureInfo.InvariantCulture) : 0;
+                life.Worked = Hours("operation_duration");
+                life.FailsAt = Hours("fail_duration");
+                life.Broken = node.GetValue("broken") == "True" || node.GetValue("enforce_breakdown") == "True";
+                if (life.Broken || !(seconds > 0)) return life;
+                life.Worked += seconds;
+                node.SetValue("operation_duration", life.Worked.ToString("R", CultureInfo.InvariantCulture), true);
+                if (life.FailsAt <= 0)
+                {
+                    life.FailsAt = DrawFailurePoint(node.GetValue("quality") == "True", rated, pref);
+                    if (life.FailsAt > 0) node.SetValue("fail_duration", life.FailsAt.ToString("R", CultureInfo.InvariantCulture), true);
+                }
+                if (life.FailsAt > 0 && life.FailsAt < life.Worked)
+                {
+                    life.Broken = true;
+                    node.SetValue("broken", "True", true);
+                    node.SetValue("enforce_breakdown", "True", true);
+                    Debug.Log("[KSPI]: Э4 rails wear: " + name + " (unloaded): burn time " + life.Worked.ToString("F0") + " s past its failure point " +
+                              life.FailsAt.ToString("F0") + " s — broken");
+                }
+                return life;
+            }
+            catch (Exception e)
+            {
+                Warn(name, e);
+                return null;
+            }
+        }
+
+        static void Warn(string part, Exception e)
+        {
+            if (warned.Add(part ?? ""))
+                Debug.LogError("[KSPI]: Э4 rails wear: " + part + " — burn time on rails not counted: " + e);
+        }
+
+        static double DrawFailurePoint(PartModule m, double rated, object pref) =>
+            quality == null ? 0 : DrawFailurePoint(quality.GetValue(m) is bool q && q, rated, pref);
+
+        /// <summary>KEF's own formula (KEF.cs RunningCheck); 0 — a member is missing, KEF draws it off rails.</summary>
+        static double DrawFailurePoint(bool isQuality, double rated, object pref)
+        {
+            if (prefChance == null || qualityScale == null) return 0;
             double scaled = rated;
-            if (quality.GetValue(m) is bool q && q && qualityScale.GetValue(null) is double s && s > 0) scaled *= s;
+            if (isQuality && qualityScale.GetValue(null) is double s && s > 0) scaled *= s;
             double chance = prefChance.GetValue(pref) is float c ? c : 1;
             if (!(chance > 0)) return 0;   // failures off by chance 0: KEF would divide by zero too — left to it
             scaled /= chance;

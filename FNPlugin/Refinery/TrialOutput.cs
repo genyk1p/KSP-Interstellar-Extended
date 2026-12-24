@@ -11,7 +11,8 @@ namespace FNPlugin.Refinery
     /// <summary>
     /// What a KSPIE production module put into the vessel's tanks, for Homestead's field trials (todo/trials-tz.md, Т5 б):
     /// units of each resource by process — a refinery activity's class name (AtmosphereProcessor, RegolithProcessor…) or the
-    /// factory's (MetallicHydrogenFactory, AntimatterFactory). Only what the tanks accepted counts: a request that stored
+    /// factory's (MetallicHydrogenFactory, AntimatterFactory), OrbitScoop — the gas a dish collects while an engine keeps the orbit
+    /// (ScoopOrbitKeeping). Only what the tanks accepted counts: a request that stored
     /// less (full tanks, no room on the ledger) counts what it stored.
     /// The counts wait until Homestead takes them (<see cref="Drain"/>, called in Kerbalism's resource step of the vessel):
     /// - a loaded vessel: the module's own counter (InterstellarRefineryController, MetallicHydrogenFactory, AntimatterFactory);
@@ -160,7 +161,7 @@ namespace FNPlugin.Refinery
         /// <summary>Modules that keep a counter (snapshot nodes of an unloaded vessel are looked for in these only).</summary>
         private static readonly HashSet<string> Modules = new HashSet<string>
         {
-            "InterstellarRefineryController", "NuclearRefineryController", "MetallicHydrogenFactory", "AntimatterFactory"
+            "InterstellarRefineryController", "NuclearRefineryController", "MetallicHydrogenFactory", "AntimatterFactory", nameof(ScoopOrbitKeeping)
         };
 
         private static HashSet<string> _processes;
@@ -225,7 +226,7 @@ namespace FNPlugin.Refinery
         {
             if (_processes == null)
             {
-                var names = new HashSet<string>(Factories);
+                var names = new HashSet<string>(Factories) { ScoopOrbitKeeping.TrialProcess };
                 Type[] types;
                 try
                 {

@@ -38,6 +38,9 @@ namespace FNPlugin.Refinery
 
         public double CurrentPower => _current_power;
 
+        /// <summary>Whether the part's menu offers to start this activity now.</summary>
+        protected virtual bool OffersToggle => true;
+
         public string ActivityName { get; protected set; }
         public string Formula { get; protected set; }
 
@@ -100,6 +103,7 @@ namespace FNPlugin.Refinery
 
             var isActive = _refineryController.IsActive(this);
 
+            _toggleEvent.guiActive = isActive || OffersToggle;
             _toggleEvent.guiName = (isActive ? "Stop " : "Start ") + ActivityName;
         }
 

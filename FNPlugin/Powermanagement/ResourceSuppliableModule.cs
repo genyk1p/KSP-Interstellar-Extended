@@ -625,7 +625,11 @@ namespace FNPlugin.Powermanagement
 
             var priorityManager = getSupplyPriorityManager(vessel);
             priorityManager?.Register(this);
+            TakesPartInSupply = true;
         }
+
+        /// <summary>Fork: started in flight with something to supply: the manager of whatever vessel it is on serves it (SupplyPriorityManager.FollowParts).</summary>
+        internal bool TakesPartInSupply { get; private set; }
 
         private void OnJustAboutToBeDestroyed()
         {

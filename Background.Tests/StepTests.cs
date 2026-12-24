@@ -262,6 +262,35 @@ namespace Background.Tests
             Assert.That(transmitter.DemandMW, Is.EqualTo(0.2 * stable).Within(stable * 0.01));
         }
 
+        /// <summary>The scoop's example ship (todo/scoop-tz.md of the main project) without upgrades, read from the game 2026-12-24.</summary>
+        private static VesselSpec ScoopShip(double radiators)
+        {
+            var spec = new VesselSpec();
+            spec.Reactors.Add(new ReactorSpec { ThermalMW = 450, HotBathK = 1600, MinimumThrottle = 0.135 });
+            spec.Generators.Add(new GeneratorSpec { Reactor = 0, Mode = GeneratorMode.Thermal, MaxEfficiency = 0.5 });
+            spec.Radiators.Add(new RadiatorSpec { StefanArea = (4 * 1.19077833e-11 + 1.556e-12) * radiators, MaxTemperatureK = 1918, EnvironmentMaxK = 1918, ExternalK = 4, Mass = 1 });
+            return spec;
+        }
+
+        [Test]
+        public void LongSupplyIsWhatTheRadiatorsShed()
+        {
+            var ship = ScoopShip(1);
+            // the engine gives back 18.2 MW of the 44 it and the liquefaction take
+            double Long(double heat) => StepPlan.LongSupply(ship, 0, new ConsumerDemand[0], 0, 0, heat);
+            Assert.That(Long(0.413), Is.EqualTo(43.9).Within(0.5), "in the game 44.0 held at 82 % of the waste heat, no more");
+            Assert.That(Long(0), Is.GreaterThan(Long(0.413)).And.LessThan(49), "without its own heat");
+            // what it says is delivered, a little more is not
+            bool Holds(double mw) => SteadyStateSolver.Solve(ship, mw, 0, 0.413).ElectricMW >= mw * 0.9999;
+            Assert.That(Holds(Long(0.413) * 0.99), Is.True);
+            Assert.That(Holds(Long(0.413) * 1.02), Is.False);
+            // others before it, and a receiver that gives free power
+            Assert.That(StepPlan.LongSupply(ship, 4, new[] { new ConsumerDemand { DemandMW = 6, Priority = 2 } }, 0, 0, 0.413), Is.EqualTo(Long(0.413) - 10).Within(2.5));
+            Assert.That(StepPlan.LongSupply(ship, 0, new ConsumerDemand[0], 20, 0, 0), Is.EqualTo(Long(0) + 20).Within(0.5));
+            Assert.That(StepPlan.LongSupply(ScoopShip(20), 0, new ConsumerDemand[0], 0, 0, 0.413), Is.GreaterThan(100), "enough radiators: the generator is the limit");
+            Assert.That(StepPlan.LongSupply(new VesselSpec(), 3, new ConsumerDemand[0], 10, 0, 0.4), Is.EqualTo(7), "a receiver alone");
+        }
+
         // ---------------------------------------------------------------- billed-only power ratio
 
         [Test]

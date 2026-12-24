@@ -93,6 +93,37 @@ namespace FNPlugin.Background.Core
         }
 
         /// <summary>
+        /// The most a new consumer can take for good, MW (Background/LongPower). Two limits: the generators' capacity at the radiators' temperature under this
+        /// load, and the heat the radiators shed. On the second one the capacity says nothing: the station of the scoop's example ship makes 49 MW at the
+        /// temperature it gives 44 at, and heats up without an end when asked for more (seen in the game 2026-12-24).
+        /// </summary>
+        /// <param name="others">What the vessel's other consumers take; served before the new one.</param>
+        /// <param name="heatFraction">The share of its power the new consumer gives back as waste heat.</param>
+        public static double LongSupply(VesselSpec spec, double chargeMW, IEnumerable<ConsumerDemand> others, double receiverMW, double receiverHeatMW, double heatFraction)
+        {
+            var mine = new ConsumerDemand { Priority = 9, WasteHeatFraction = heatFraction };
+            var demands = new List<ConsumerDemand>(others);
+            var before = Clean(chargeMW) + PowerAllocation.TotalDemand(demands);
+            demands.Add(mine);
+            if (spec.Reactors.Count == 0) return Math.Max(0, Clean(receiverMW) - before);
+            return StableSupply(taken =>
+            {
+                mine.DemandMW = taken;
+                var plan = Make(chargeMW, demands, receiverMW, receiverHeatMW, false);
+                var state = SteadyStateSolver.Solve(spec, plan.ReactorRequestMW, plan.ReactorExtraHeat);
+                if (state.Overheated || state.PlasmaUnsustained) return 0;
+                var upkeep = 0.0;   // served before every consumer, as in InterstellarBackgroundPower.CapByStableSupply
+                for (var r = 0; r < spec.Reactors.Count; r++)
+                    if (spec.Reactors[r].Upkeep != null && spec.Reactors[r].Upkeep.HighPriority)
+                        upkeep += state.ReactorUpkeepMW[r];
+                var left = state.CapacityMW - upkeep + receiverMW - before;
+                if (state.ElectricMW < plan.ReactorRequestMW * (1 - 1e-6))
+                    left = Math.Min(left, plan.SupplyMW(state.ElectricMW) - before);
+                return Math.Max(0, left);
+            }, SteadyStateSolver.MaximumElectricMW(spec) + receiverMW, 0.002, 40);
+        }
+
+        /// <summary>
         /// Time-weighted average of a share: <paramref name="average"/> kept over <paramref name="seconds"/>, then
         /// <paramref name="share"/> for <paramref name="elapsed"/> (a billed-only consumer's power ratio over the time
         /// its catch-up will cover). NaN, infinite and negative inputs count as 0.

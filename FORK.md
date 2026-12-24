@@ -502,6 +502,27 @@ commit `3b495342` (upstream master on 2026-10-31).
   0.0000161 instead of 0.0009714 (Galileo probe: He-3 / He-4 = 1.66e-4, Mahaffy et al. 1998). Two bodies had a resource written twice — Jupiter's helium-3 and Venus's carbon monoxide under the name of
   its carbon dioxide (now `LqdCO`, like every other body's). The reader builds a dictionary by the resource's name and threw on the repeat, so the whole template came out empty, and it is the
   template the game takes for hot planets («like Venus») and for gas giants without a list of their own («like Jupiter»).
+- After docking or undocking a vessel is served by a new `SupplyPriorityManager`, and only the parts the game calls `OnFixedUpdate` for (staged or activated by force) registered with it: an engine
+  switched on from its own menu got no power until the next load, and what flew away was served by both vessels. `FollowParts` registers the vessel's parts when their number changes.
+- **The gas scoop collects honestly** (todo/scoop-tz.md of the main project; 2026-12-24). The dish of `ParticleScoop` and the atmosphere process of the refineries:
+  - *Where.* The process asks the live vessel (`Refinery/Core/AirCollecting.cs`): in the air and on the ground as before, over the air only the dish, and only by the mode
+    below. It took kilograms for tonnes above the air (a thousand times too much) and collected for the time away by the speed of a vessel still being loaded. A vessel that
+    cannot collect gets nothing for the time away, and a refinery switched on where there is nothing to collect switches itself off and says why.
+  - *The mode «Collect gas»* (`Refinery/ScoopOrbitKeeping.cs`, one button on the dish, off by default): on a low round orbit the dish brakes the ship, so an electric engine
+    has to push all the time. A trial of 10 s (`ScoopTrial.cs`) holds the ship by its real engine at the throttle that equals the drag, measures the power, the propellant and
+    the heat, and writes them down; then the ship keeps its orbit by that record at any time warp — the gas of the air at that height (`Core/OrbitAir.cs`), the propellant,
+    the megajoules, the waste heat and the hours of the engines (`RailsWear.AddKeeping`). It stops by itself, with a reason, when the power, the propellant, the
+    orbit or the engine is gone; waits with full tanks and while something is docked. The numbers are in `ParticleScoop/ScoopKeeping.cfg`, written by the main
+    project's tools/scoop/gen_scoop_keep.py; the rules without the game — `Refinery/Core/ScoopRules.cs` (tests in `Background.Tests`).
+  - *Power for long* (`Background/LongPower.cs`, `StepPlan.LongSupply`): the trial asks what the station gives with its radiators as hot as this load makes them, the engine's own
+    heat included, not what it shows on cold ones. Two limits: the generators' capacity at that temperature, and the heat the radiators shed.
+  - *What the trial refuses* with a reason and a number: too low or too high, an uneven orbit, no power or radiators, no propellant, a ship still turning, an engine that turns the ship, a jet
+    that ends in a part of the same ship (the game shows its thrust and moves nothing). The throttles are given back whatever ends it, in a save made in its middle too.
+  - *Unloaded vessels* (`Background/ScoopConsumer.cs`): the mode is one of the consumers of the background step. A step that fails puts the mode out, never leaves it «on».
+  - *A difficulty setting* «Gas scoop: honest braking» (`ScoopParameters.cs`, on by default). Off — the dish collects over the air without an engine, still in kilograms.
+  - The dish: 7854 m² (a circle of 100 m), its area grows by the square of the TweakScale factor; it no longer blows up when it is launched (its cfg set the skin's temperature
+    to 2500 K over a limit of 1200 — now it is the limit). Argon goes to `LqdArgon` like every other liquefied gas (`ArgonLqdResourceName` was `ArgonGas`).
+  - For Homestead (looked up by name): `scoopState`, `scoopKeeping`, `scoopStopReason`, `scoopRefused`, `scoopExtra`, `scoopGasTPerDay`, `scoopPropellant` and `ScoopMeasure(vent, judge)`.
 
 ## Merged upstream after 1.29.6 and not released (included here)
 

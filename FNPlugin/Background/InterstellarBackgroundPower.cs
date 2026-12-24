@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using FNPlugin.Background.Core;
 using FNPlugin.Constants;
+using FNPlugin.Refinery;
 using FNPlugin.Resources;
 using UnityEngine;
 
@@ -39,6 +40,8 @@ namespace FNPlugin.Background
         /// <summary>Name of the rates in Kerbalism's resource brokers (API.ResourceBrokers): reactors and consumers alike.</summary>
         private const string Broker = "KSPIE";
         private const string ElectricCharge = "ElectricCharge";
+        /// <summary>The same failure for so long, s of the game: the vessel's scoop is stopped (rules СГ7).</summary>
+        private const double ScoopErrorSeconds = 600;
 
         private sealed class VesselRun
         {
@@ -58,6 +61,8 @@ namespace FNPlugin.Background
             public ElectricDemand Demand = new ElectricDemand();
             public string LastCondition = "";
             public string LastError;
+            /// <summary>The time of the first of the failed steps in a row with <see cref="LastError"/>.</summary>
+            public double ErrorSince;
         }
 
         // One run per vessel and snapshot: a new snapshot (vessel unloaded again, a save loaded) starts afresh, so
@@ -103,11 +108,15 @@ namespace FNPlugin.Background
                 run.PreviousEc = double.NaN;
                 var message = e.GetType().Name + ": " + e.Message;
                 info?.SetValue("bgError", message, true);
-                if (message != run.LastError)
+                if (run.LastError == null) run.ErrorSince = now - elapsed_s;   // the first of a row, whatever they say: some messages carry numbers of the step
+                if (e.GetType().Name != run.LastError)
                 {
-                    run.LastError = message;
+                    run.LastError = e.GetType().Name;
                     Debug.LogError("[KSPI]: background power of " + v.vesselName + " failed: " + e);
                 }
+                // СГ7: a scoop that nothing runs must not stand «on» in the save
+                if (now - run.ErrorSince >= ScoopErrorSeconds)
+                    ScoopConsumer.StopAll(v, v.protoVessel, ScoopTexts.L("Stop_Error"));
             }
             return Broker;
         }
@@ -127,6 +136,8 @@ namespace FNPlugin.Background
                 leaveAll = "the vessel's power is not known completely and it has KSPIE consumers";
             if (leaveAll != null)
             {
+                var blockers = (consumers.Unmodelled.Count > 0 ? consumers.Unmodelled : reading.Excluded.Concat(reading.Problems)).DefaultIfEmpty("?").Select(LongPower.PartOf).Select(ScoopTexts.PartTitle).ToList();
+                ScoopConsumer.StopAll(v, v.protoVessel, ScoopTexts.L("Stop_NotCounted", ScoopTexts.Quoted(blockers)));
                 reading.LeaveAllToCatchUp(leaveAll);
                 foreach (var consumer in consumers.Consumers)
                     reading.Excluded.Add(consumer.Name + ": left to its catch-up on load with the rest of the plant");
@@ -477,6 +488,7 @@ namespace FNPlugin.Background
             Debug.LogError("[KSPI]: background power of " + v.vesselName + ": consumer " + consumer.Name
                 + " failed - from now on the whole plant is left to its catch-up on load: " + e);
             run.Reading.LeaveAllToCatchUp("consumer " + consumer.Name + " failed");
+            ScoopConsumer.StopAll(v, v.protoVessel, ScoopTexts.L("Stop_NotCounted", ScoopTexts.Quoted(new[] { ScoopTexts.PartTitle(LongPower.PartOf(consumer.Name)) })));
             run.Consumers.Clear();
             run.Demand = new ElectricDemand();
             // nothing charges the battery in the background any more: the tanks are taken as powered (spec, rule 5)

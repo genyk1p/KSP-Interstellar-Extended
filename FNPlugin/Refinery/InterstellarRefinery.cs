@@ -57,6 +57,8 @@ namespace FNPlugin.Refinery
 
         private int _windowId;
         private bool _overflowAllowed;
+        /// <summary>Why the last process switched itself off (AtmosphereProcessor.WhyNotHere), until the next one is started; not saved.</summary>
+        private string _whyStopped;
 
         // background (Background/BackgroundConsumers, todo/kspie-rails-warp.md A2): values kept from load until the
         // refinery has run in this flight
@@ -202,8 +204,13 @@ namespace FNPlugin.Refinery
                 Debug.Log("[KSPI]: ISRU Refinery initializing " + lastActivityName + " for which hasRequirement: " + hasRequirement);
 
                 var timeDifference = (Planetarium.GetUniversalTime() - lastActiveTime);
+                // a process that takes gas from outside worked while the vessel was away only where it may (AirCollecting.RunsAway); the background step
+                // billed its power by the same answer
+                // «is», not «== null»: most processes are made by «new», without a part, and for such ones Unity's == says «null»
+                var takesAir = currentActivity is AtmosphereProcessor;
+                var worked = !takesAir || AtmosphereProcessor.RunsAway(vessel, AtmosphereProcessor.IsDish(part));
 
-                if (timeDifference > 0.01)
+                if (timeDifference > 0.01 && worked)
                 {
                     string message = Localizer.Format("#LOC_KSPIE_Refinery_Postmsg1", lastActivityName, timeDifference.ToString("0")); //"IRSU performed " +  + " for " +  + " seconds"
                     Debug.Log("[KSPI]: " + message);
@@ -211,9 +218,11 @@ namespace FNPlugin.Refinery
                 }
 
                 var rates = new RefineryRates(lastPowerRatio, productionMult * baseProduction);
-                if (lastActivityName == "Atmospheric Extraction")
-                    ((AtmosphereProcessor) currentActivity).ExtractAir(rates.RateMultiplier,
-                        rates.PowerFraction, rates.ProductionModifier, lastOverflowSettings, timeDifference, true);
+                if (takesAir)
+                {
+                    if (worked)
+                        ((AtmosphereProcessor) currentActivity).ExtractAir(rates.RateMultiplier, rates.PowerFraction, rates.ProductionModifier, lastOverflowSettings, timeDifference, true);
+                }
                 else if (lastActivityName == "Seawater Extraction")
                     ((OceanProcessor) currentActivity).ExtractSeawater(rates.RateMultiplier,
                         rates.PowerFraction, rates.ProductionModifier, lastOverflowSettings, timeDifference, true);
@@ -245,7 +254,7 @@ namespace FNPlugin.Refinery
 
         public override void OnUpdate()
         {
-            status_str = currentActivity == null ? Localizer.Format("#LOC_KSPIE_Refinery_Offline") : currentActivity.Status;
+            status_str = currentActivity == null ? _whyStopped ?? Localizer.Format("#LOC_KSPIE_Refinery_Offline") : currentActivity.Status;
         }
 
         public void FixedUpdate()
@@ -258,6 +267,19 @@ namespace FNPlugin.Refinery
             if (!HighLogic.LoadedSceneIsFlight || !refinery_is_enabled || currentActivity == null)
             {
                 lastActivityName = string.Empty;
+                return;
+            }
+
+            // before any power is asked: a process that takes gas from outside is of no use here
+            var whyNot = (currentActivity as AtmosphereProcessor)?.WhyNotHere();
+            if (whyNot != null)
+            {
+                var stopped = currentActivity.ActivityName;
+                DeactivateRefinery();
+                lastActivityName = string.Empty;
+                _whyStopped = whyNot;
+                ScreenMessages.PostScreenMessage(part.partInfo.title + ": " + whyNot, 10, ScreenMessageStyle.UPPER_CENTER);
+                Debug.Log("[KSPI]: " + stopped + " of " + part.partInfo.name + " on " + vessel.vesselName + " switched off: " + whyNot);
                 return;
             }
 
@@ -332,6 +354,7 @@ namespace FNPlugin.Refinery
             {
                 currentActivity = activity; // the activity will be treated as the current activity
                 refinery_is_enabled = true; // refinery is now on
+                _whyStopped = null;
             }
             else
                 activity.PrintMissingResources();
@@ -364,6 +387,8 @@ namespace FNPlugin.Refinery
 
             if (currentActivity == null || !refinery_is_enabled) // if there is no processing going on or the refinery is not enabled
             {
+                if (_whyStopped != null)
+                    GUILayout.Label(_whyStopped, _boldLabel, GUILayout.Width(RefineryActivity.labelWidth * 4));
                 availableRefineries.ForEach(activity => // per each activity (notice the end brackets are there, 13 lines below)
                 {
                     GUILayout.BeginHorizontal();
