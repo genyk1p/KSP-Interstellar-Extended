@@ -59,7 +59,7 @@ namespace FNPlugin.Propulsion
         {
             _part = part;
             _index = index;
-            _guiName = node.GetValue("guiName");
+            _guiName = node.GetValue("guiName")?.LocalizeRemoveGender();
             _isLFO = node.HasValue("isLFO") ? bool.Parse(node.GetValue("isLFO")) : false;
             _is_jet = node.HasValue("isJet") ? bool.Parse(node.GetValue("isJet")) : false;
 

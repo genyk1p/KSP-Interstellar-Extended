@@ -74,6 +74,7 @@
   <ItemGroup>
     <Compile Include="AnimatedContainerContent.cs" />
     <Compile Include="Background\ConverterStep.cs" />
+    <Compile Include="Background\ResourceReplacement.cs" />
     <Compile Include="Background\StepTally.cs" />
     <Compile Include="ConverterBackground.cs" />
     <Compile Include="ConverterLoaded.cs" />
@@ -98,6 +99,7 @@
     <Compile Include="PartExtensions.cs" />
     <Compile Include="HideHiddenPartsFilter.cs" />
     <Compile Include="ProcessControlMetaData.cs" />
+    <Compile Include="ReplacedResource.cs" />
     <Compile Include="Properties\AssemblyInfo.cs" />
   </ItemGroup>
   <Import Project="$(MSBuildToolsPath)\Microsoft.CSharp.targets" />

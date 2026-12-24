@@ -477,6 +477,9 @@ namespace InterstellarFuelSwitch
 
         public override string GetInfo()
         {
+            // Fork: a converter of a resource that is gone does nothing; the module stays — the saved ones are told by their order (Г1 п. 5)
+            var gone = ReplacedResource.Rule?.From;
+            if (gone != null && (primaryResourceNames + ";" + secondaryResourceNames).Split(';', ',').Any(n => n.Trim() == gone)) return string.Empty;
             return "Primary: " + primaryResourceNames + "\n" + "Secondary: " + secondaryResourceNames ;
         }
 

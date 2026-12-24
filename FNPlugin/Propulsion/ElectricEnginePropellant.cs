@@ -63,7 +63,7 @@ namespace FNPlugin.Propulsion
         {
             propellantname = node.GetValue("name");
 
-            propellantguiname = node.HasValue("guiName") ? node.GetValue("guiName") : propellantname;
+            propellantguiname = node.HasValue("guiName") ? node.GetValue("guiName").LocalizeRemoveGender() : propellantname;
             isInfinite = node.HasValue("isInfinite") ? Convert.ToBoolean(node.GetValue("isInfinite")) : false;
             ispMultiplier = node.HasValue("ispMultiplier") ? Convert.ToSingle(node.GetValue("ispMultiplier")) : 1;
             decomposedIspMult = node.HasValue("decomposedIspMult") ? Convert.ToDouble(node.GetValue("decomposedIspMult")) : ispMultiplier;

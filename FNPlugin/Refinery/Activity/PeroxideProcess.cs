@@ -13,7 +13,7 @@ namespace FNPlugin.Refinery.Activity
         public PeroxideProcess()
         {
             ActivityName = "Peroxide Process";
-            Formula = "H<size=7>2</size>O<size=7>2</size> + NH<size=7>3</size> => H<size=7>2</size>O + N<size=7>2</size>H<size=7>4</size> (Hydrazine)";
+            Formula = "H<size=7>2</size>O<size=7>2</size> + NH<size=7>3</size> => H<size=7>2</size>O + N<size=7>2</size>H<size=7>4</size> (MonoPropellant)";
             PowerRequirements = PluginSettings.Config.BasePechineyUgineKuhlmannPowerConsumption;
             EnergyPerTon = PluginSettings.Config.PechineyUgineKuhlmannEnergyPerTon;
         }
@@ -94,7 +94,7 @@ namespace FNPlugin.Refinery.Activity
 
             _maxCapacityAmmoniaMass = partsThatContainAmmonia.Sum(p => p.maxAmount) * _ammoniaDensity;
             _maxCapacityHydrogenPeroxideMass = partsThatContainHydrogenPeroxide.Sum(p => p.maxAmount) * _hydrogenPeroxideDensity;
-            _maxCapacityHydrazineMass = partsThatContainHydrogenPeroxide.Sum(p => p.maxAmount) * _hydrazineDensity;
+            _maxCapacityHydrazineMass = partsThatContainHydrazine.Sum(p => p.maxAmount) * _hydrazineDensity;
             _maxCapacityWaterMass = partsThatContainWater.Sum(p => p.maxAmount) * _waterDensity;
 
             _availableAmmoniaMass = partsThatContainAmmonia.Sum(r => r.amount) * _ammoniaDensity;

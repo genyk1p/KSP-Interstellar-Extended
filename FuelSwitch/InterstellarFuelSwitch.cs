@@ -76,6 +76,9 @@ namespace InterstellarFuelSwitch
         [KSPField(isPersistant = true)] public string selectedTankSetupTxt;
         [KSPField(isPersistant = true)] public bool configLoaded;
         [KSPField(isPersistant = true)] public string initialTankSetup;
+        /// <summary>Fork: what stayed in the tank beside its setup when a resource of a mixture was replaced (ReplacedResource: the NTO of «Hydrazine + NTO»),
+        /// names by «;». Kept until the player switches the tank.</summary>
+        [KSPField(isPersistant = true)] public string keptResources = "";
         [KSPField(isPersistant = true)] public double storedFactorMultiplier = 1;
         [KSPField(isPersistant = true)] public double storedSurfaceMultiplier = 1;
         [KSPField(isPersistant = true)] public double storedVolumeMultiplier = 1;
@@ -165,6 +168,11 @@ namespace InterstellarFuelSwitch
 
         private List<IFSmodularTank> _modularTankList = new List<IFSmodularTank>();
         private readonly HashSet<string> _activeResourceList = new HashSet<string>();
+        // Fork: the setups with the replaced resource that this tank had (ReplacedResource): their names, and the setup they stand for now
+        private readonly HashSet<string> _replacedNames = new HashSet<string>();
+        private readonly HashSet<string> _replacedWith = new HashSet<string>();
+        private IFSmodularTank _replacement;
+        private bool _turned;   // the old setup itself became the new one: the tank had none of the new resource
         private static HashSet<string> _researchedTechs;
         private InterstellarTextureSwitch2 _textureSwitch;
         private IFSmodularTank _selectedTank;
@@ -255,14 +263,18 @@ namespace InterstellarFuelSwitch
                 _fuelTankSetupControl = control;
 
             InitializeData();
+            ReplaceOldResource();
 
             if (selectedTankSetup == -1 && !string.IsNullOrEmpty(defaultTank))
                 selectedTankSetupTxt = Localizer.Format(defaultTank);
 
+            selectedTankSetupTxt = selectedTankSetupTxt?.LocalizeRemoveGender();   // saved before the names lost the mark of gender
+
             var matchingGuiTank =
                 _modularTankList.FirstOrDefault(t => t.GuiName == selectedTankSetupTxt) ??
                 _modularTankList.FirstOrDefault(t => t.SwitchName == selectedTankSetupTxt) ??
-                _modularTankList.FirstOrDefault(t => t.Composition == selectedTankSetupTxt);
+                _modularTankList.FirstOrDefault(t => t.Composition == selectedTankSetupTxt) ??
+                (_replacedNames.Contains(selectedTankSetupTxt ?? "") ? _replacement : null);
 
             if (matchingGuiTank != null)
                 return matchingGuiTank.SwitchName + "," +  _modularTankList.IndexOf(matchingGuiTank);
@@ -429,7 +441,8 @@ namespace InterstellarFuelSwitch
 
                 var desiredTank = _modularTankList.FirstOrDefault(m => m.GuiName == newTankName) ??
                                   _modularTankList.FirstOrDefault(m => m.SwitchName == newTankName) ??
-                                  _modularTankList.FirstOrDefault(m => m.Composition == newTankName);
+                                  _modularTankList.FirstOrDefault(m => m.Composition == newTankName) ??
+                                  (_replacedNames.Contains(newTankName) ? _replacement : null);
 
                 if (desiredTank == null)
                 {
@@ -659,6 +672,9 @@ namespace InterstellarFuelSwitch
         {
             FindSelectedTank(calledByPlayer);
 
+            if (calledByPlayer) keptResources = "";
+            var kept = keptResources.Split(';');
+
             // update txt and index for future
             selectedTankSetupTxt = _selectedTank.GuiName;
             selectedTankSetup = _modularTankList.IndexOf(_selectedTank);
@@ -720,10 +736,13 @@ namespace InterstellarFuelSwitch
                 var newResourceNode = new ConfigNode("RESOURCE");
                 var maxAmount = selectedTankResource.maxAmount * storedVolumeMultiplier;
 
+                var existingResource = currentPart.Resources[selectedTankResource.name];
+                // fork: beside what is left of a mixture the new resource has the room it had, not the whole tank
+                if (keptResources.Length > 0 && HighLogic.LoadedSceneIsFlight && existingResource != null && existingResource.maxAmount > 0)
+                    maxAmount = Math.Min(maxAmount, existingResource.maxAmount);
+
                 newResourceNode.AddValue("name", selectedTankResource.name);
                 newResourceNode.AddValue("maxAmount", maxAmount);
-
-                var existingResource = currentPart.Resources[selectedTankResource.name];
 
                 double resourceNodeAmount;
                 if (HighLogic.LoadedSceneIsFlight && existingResource != null)
@@ -749,7 +768,7 @@ namespace InterstellarFuelSwitch
 
             foreach (var resource in currentPart.Resources)
             {
-                if (_activeResourceList.Contains(resource.resourceName)) continue;
+                if (newResources.Contains(resource.resourceName) || _activeResourceList.Contains(resource.resourceName) && !kept.Contains(resource.resourceName)) continue;
 
                 var newResourceNode = new ConfigNode("RESOURCE");
                 newResourceNode.AddValue("name", resource.resourceName);
@@ -1197,7 +1216,7 @@ namespace InterstellarFuelSwitch
 
                 // initialize Gui name if possible
                 if (currentResourceCounter < tankGuiNameArray.Length)
-                    modularTank.GuiName = Localizer.Format(tankGuiNameArray[currentResourceCounter]);
+                    modularTank.GuiName = Localizer.Format(tankGuiNameArray[currentResourceCounter]).LocalizeRemoveGender();   // fork: «Монотопливо^N» in Russian
 
                 if (currentResourceCounter < crewCapacityArray.Count)
                     modularTank.crewCapacity = (int)crewCapacityArray[currentResourceCounter];
@@ -1274,6 +1293,8 @@ namespace InterstellarFuelSwitch
                     modularTank.SwitchName = modularTank.GuiName;
             }
 
+            ReplaceOldSetups();
+
             if (orderBySwitchName)
             {
                 _modularTankList = _modularTankList.OrderBy(m => m.SwitchName).ToList();
@@ -1288,6 +1309,79 @@ namespace InterstellarFuelSwitch
                     Debug.Log(description);
                 }
             }
+        }
+
+        /// <summary>
+        /// Fork (ReplacedResource; todo/hydrazine-tz.md of the main project, Г1): the setups with the resource that is gone. The setup of it alone — taken out where the
+        /// tank has one of the new resource, else turned into it: the units by the rule, the mass dividers, the tank's mass, cost and technology its own. A mixture
+        /// with it is taken out. The setups beside keep theirs: here each is one object already, not a place in ten lists of the config.
+        /// </summary>
+        private void ReplaceOldSetups()
+        {
+            var rule = ReplacedResource.Rule;
+            if (rule == null) return;
+            var old = _modularTankList.Where(t => t.resources.Any(r => r.name == rule.From)).ToList();
+            if (old.Count == 0) return;
+
+            _replacement = _modularTankList.FirstOrDefault(t => t.resources.Count == 1 && t.resources[0].name == rule.To);
+            var turned = _replacement == null ? old.FirstOrDefault(t => t.resources.Count == 1) : null;
+            if (_replacement == null && turned == null) return;   // a mixture alone: nothing to stand for it
+
+            foreach (var tank in old)
+            {
+                foreach (var name in new[] { tank.GuiName, tank.SwitchName, tank.Composition })
+                    if (!string.IsNullOrEmpty(name)) _replacedNames.Add(name);
+                foreach (var resource in tank.resources.Where(r => r.name != rule.From)) _replacedWith.Add(resource.name);
+                if (tank != turned) _modularTankList.Remove(tank);
+            }
+
+            if (turned != null)
+            {
+                turned.resources = turned.resources.Select(r => new IfsResource(rule.To)
+                    { maxAmount = rule.Capacity(r.maxAmount), amount = rule.Capacity(r.amount) }).ToList();
+                turned.SwitchName = turned.Composition = rule.To;
+                turned.GuiName = PartResourceLibrary.Instance.GetDefinition(rule.To).displayName.LocalizeRemoveGender();
+                _replacement = turned;
+                _turned = true;
+            }
+            _activeResourceList.Add(rule.To);
+        }
+
+        /// <summary>
+        /// Fork (Г5): what a tank of an older save or drawing holds becomes the new resource, once — the part has the old one no more (ReplacedResource.TurnOver). Called by the
+        /// first who asks for the tank's setup: the model switch does before this module starts, an engine that starts before its tank by <see cref="TurnOverOldResource"/>.
+        /// </summary>
+        private void ReplaceOldResource()
+        {
+            var rule = ReplacedResource.Rule;
+            if (rule == null || _replacement == null) return;
+            initialTankSetup = rule.Renamed(initialTankSetup, ';');
+            // the resource may be turned over already by the one who keeps the ship (the yard of a colony, Homestead): then the setup alone is of an older version
+            if (!ReplacedResource.TurnOver(part) && !_replacedNames.Contains(selectedTankSetupTxt ?? "")) return;
+
+            // the editor fills a tank by its setup: the whole of it is the new resource there, no room is left for the other one
+            keptResources = HighLogic.LoadedSceneIsEditor ? "" : string.Join(";", part.Resources.Where(r => _replacedWith.Contains(r.resourceName)).Select(r => r.resourceName).ToArray());
+            selectedTankSetupTxt = _replacement.GuiName;
+            selectedTankSetup = _modularTankList.IndexOf(_replacement);
+            configuredAmounts = configuredFlowStates = string.Empty;
+            dryMass = 0;   // counted anew: the tank weighs by what it holds
+        }
+
+        /// <summary>Fork: by SendMessage from the engines of the fork (FNPlugin, ReplacedFuel): one that starts before the tank would not find its fuel aboard and take another.</summary>
+        public void TurnOverOldResource()
+        {
+            InitializeData();
+            ReplaceOldResource();
+        }
+
+        /// <summary>Fork: for the model switch — this name is of a setup that is gone (true) and what it is called now; null — it is no more a choice of its own.</summary>
+        internal bool IsReplaced(string name, out string now)
+        {
+            InitializeData();
+            now = null;
+            if (name == null || !_replacedNames.Contains(name)) return false;
+            if (_turned && name == ReplacedResource.Rule.From) now = _replacement.SwitchName;
+            return true;
         }
 
         public float GetModuleCost(float defaultCost, ModifierStagingSituation sit)

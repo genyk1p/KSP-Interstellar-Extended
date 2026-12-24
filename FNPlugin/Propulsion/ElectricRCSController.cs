@@ -223,6 +223,8 @@ namespace FNPlugin.Propulsion
 
         public override void OnStart(StartState state)
         {
+            ReplacedFuel.TurnOverTanks(part);
+
             var rcs = part.FindModulesImplementing<ModuleRCSFX>();
             int fm;
             _attachedRcs = (rcsIndex >= rcs.Count) ? null : rcs[rcsIndex];
@@ -255,6 +257,9 @@ namespace FNPlugin.Propulsion
             // find correct fuel mode index
             if (!string.IsNullOrEmpty(fuel_mode_name))
             {
+                if (_propellants.All(p => p.PropellantName != fuel_mode_name))
+                    fuel_mode_name = ReplacedFuel.Renamed(fuel_mode_name);   // fork: a fuel gone from the game
+
                 foreach (var propellant in _propellants)
                 {
                     if (propellant.PropellantName != fuel_mode_name) continue;

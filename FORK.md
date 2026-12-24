@@ -523,6 +523,20 @@ commit `3b495342` (upstream master on 2026-10-31).
   - The dish: 7854 m² (a circle of 100 m), its area grows by the square of the TweakScale factor; it no longer blows up when it is launched (its cfg set the skin's temperature
     to 2500 K over a limit of 1200 — now it is the limit). Argon goes to `LqdArgon` like every other liquefied gas (`ArgonLqdResourceName` was `ArgonGas`).
   - For Homestead (looked up by name): `scoopState`, `scoopKeeping`, `scoopStopReason`, `scoopRefused`, `scoopExtra`, `scoopGasTPerDay`, `scoopPropellant` and `ScoopMeasure(vent, judge)`.
+- Hydrazine is MonoPropellant (todo/hydrazine-tz.md of the main project, 2026-12-24): one substance, one resource; the definition of Hydrazine stays for other mods and old vessels.
+  One rule, `GameData/WarpPlugin/Resources/ResourceReplacement.cfg` (without the node nothing is replaced):
+  - Interstellar Fuel Switch (`FuelSwitch/ReplacedResource.cs`, `Background/ResourceReplacement.cs`; its configs are CKAN's and stay): at the end of `SetupTankList` the setup of Hydrazine
+    alone is taken out where the tank has one of MonoPropellant, else turned into it on its place, a mixture with it is taken out; `ReplaceOldResource` turns over once what lies in the tank of an
+    older save or drawing (in flight the other resource of a mixture stays and the new one keeps its share of the room — `keptResources`; the editor empties it); `InterstellarMeshSwitch` renames its choice, the model is the same. Cryostats and converters of Hydrazine stay as
+    modules (saved modules are told by their order), a converter has no note in the editor;
+  - the engines: ratios of the mixtures x 0.251 (the same shares by mass), `BASIC_NTR_PROPELLANT` and `ELECTRIC_PROPELLANT` of Hydrazine are gone, `IntakeAirHydrazine` is `IntakeAirMonoPropellant` on
+    its place. The thermal nozzle now saves the name of its fuel beside the number (`fuel_mode_name`, `Propulsion/Core/FuelModeMemory.cs`); a save without it is read by the old order. The other engines
+    look for the new name when the saved one is gone (`Propulsion/ReplacedFuel.cs`). An engine or a thruster that starts before the tanks of its ship asks them to turn over first
+    (`TurnOverTanks`), else it would not find its fuel aboard and take another for good;
+  - 13 RCS parts start with MonoPropellant; SM-500 holds 1600 of it; the Making History tank Size1p5_Tank_05 has a tank type of its own (`KSPIE_MonoPropellant`, 1 unit a volume; the type of B9PartSwitch
+    holds 1.5) and a small module that turns its old contents over (`IFSOldResourceTank`); MEMLander has no such setup any more — it has monopropellant of its own, and B9PartSwitch takes a resource
+    of any of its setups off the part in the others; the peroxide process makes MonoPropellant;
+  - the names of setups and fuels lose the mark of gender («Монотопливо^N» in the menus in Russian).
 
 ## Merged upstream after 1.29.6 and not released (included here)
 

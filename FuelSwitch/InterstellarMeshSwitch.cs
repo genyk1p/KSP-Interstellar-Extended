@@ -246,6 +246,34 @@ namespace InterstellarFuelSwitch
                 Debug.LogWarning("[IFS]: SwitchToFuelTankSetup is missing " + fuelTankSetup);
         }
 
+        /// <summary>
+        /// Fork (ReplacedResource): the choice of a setup that is gone. Of the replaced resource alone it is called by the new one now, its model the same — the names in «objects»
+        /// are parts of the 3D model; of a mixture — taken out. A setup given by its number keeps the number: the tank keeps the place then.
+        /// </summary>
+        private void RenameReplaced()
+        {
+            var tanks = FindTanks();
+            if (tanks == null) return;
+            for (var i = meshConfigurationList.Count - 1; i >= 0; i--)
+            {
+                var mesh = meshConfigurationList[i];
+                if (!tanks.IsReplaced(mesh.indexName, out var now) && !tanks.IsReplaced(mesh.objectDisplay, out now)) continue;
+                if (now == null)
+                {
+                    meshConfigurationList.RemoveAt(i);
+                    continue;
+                }
+                if (mesh.fuelTankSetup == mesh.indexName) mesh.fuelTankSetup = now;
+                mesh.indexName = mesh.objectDisplay = mesh.tankSwitchName = now;
+            }
+        }
+
+        private InterstellarFuelSwitch FindTanks()
+        {
+            var switches = part.FindModulesImplementing<InterstellarFuelSwitch>();
+            return switches.FirstOrDefault(s => !string.IsNullOrEmpty(searchTankId) && s.tankId == searchTankId) ?? switches.FirstOrDefault();
+        }
+
         public void InitializeData(bool forced = false)
         {
             if (initialized && !forced) return;
@@ -274,6 +302,8 @@ namespace InterstellarFuelSwitch
                     objectTransforms = i < objectTransforms.Count ? objectTransforms[i] : new List<Transform>()
                 });
             }
+
+            if (useFuelSwitchModule) RenameReplaced();
 
             if (orderByIndexNames)
             {
@@ -341,9 +371,12 @@ namespace InterstellarFuelSwitch
                 var info = StringBuilderCache.Acquire();
                 info.Append(Localizer.Format("#LOC_IFS_MeshSwitch_GetInfo")).AppendLine(":");
 
+                var tanks = useFuelSwitchModule ? FindTanks() : null;
                 foreach (var t in variantList)
                 {
-                    info.AppendLine(t);
+                    string now = null;
+                    if (tanks != null && tanks.IsReplaced(t, out now) && now == null) continue;   // fork: a setup that is gone
+                    info.AppendLine(now ?? t);
                 }
                 return info.ToStringAndRelease();
             }

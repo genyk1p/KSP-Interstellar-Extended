@@ -5,6 +5,7 @@ using FNPlugin.Constants;
 using FNPlugin.Extensions;
 using FNPlugin.Power;
 using FNPlugin.Powermanagement;
+using FNPlugin.Propulsion.Core;
 using FNPlugin.Resources;
 using FNPlugin.Wasteheat;
 using KSP.Localization;
@@ -34,6 +35,8 @@ namespace FNPlugin.Propulsion
         [KSPField(isPersistant = true)] public bool IsEnabled;
         [KSPField(isPersistant = true)] public bool isupgraded;
         [KSPField(isPersistant = true)] public int fuel_mode;
+        /// <summary>Fork: the name of that fuel in the configs — the number alone moves when the list changes. Empty in a save older than it.</summary>
+        [KSPField(isPersistant = true)] public string fuel_mode_name = "";
         [KSPField(isPersistant = true)] public bool isDeployed;
         [KSPField(isPersistant = true)] public double animationStarted;
         [KSPField(isPersistant = true)] public bool exhaustAllowed = true;
@@ -428,6 +431,31 @@ namespace FNPlugin.Propulsion
 
         public bool UseChargedPowerOnly => canUsePureChargedPower && ispThrottle == 100 && _listOfPropellants.Count == 1;
 
+        public override void OnSave(ConfigNode node)
+        {
+            RememberFuel();
+            base.OnSave(node);
+            node.SetValue(nameof(fuel_mode_name), fuel_mode_name ?? "", true);   // the game writes the fields before OnSave
+        }
+
+        /// <summary>Also after every change of the fuel: a part copied in the editor takes the fields, not the save.</summary>
+        private void RememberFuel()
+        {
+            if (fuelConfigNodes != null && fuel_mode >= 0 && fuel_mode < fuelConfigNodes.Length)
+                fuel_mode_name = fuelConfigNodes[fuel_mode].GetValue("name") ?? "";
+        }
+
+        /// <summary>The number of the saved fuel in the list of this version (the list is chosen, no fuel set up yet).</summary>
+        private void RestoreFuel()
+        {
+            var saved = fuel_mode;
+            var savedName = fuel_mode_name;
+            fuel_mode = FuelModeMemory.Find(fuelConfigNodes.Select(n => n.GetValue("name")).ToList(), savedName, saved, ReplacedFuel.From, ReplacedFuel.To);
+            RememberFuel();
+            if (fuel_mode != saved || !string.IsNullOrEmpty(savedName) && savedName != fuel_mode_name)
+                Debug.Log("[KSPI]: ThermalNozzleController - " + part.partInfo?.name + ": the saved fuel " + saved + " «" + savedName + "» is now " + fuel_mode + " «" + fuel_mode_name + "»");
+        }
+
         public void NextPropellantInternal()
         {
             fuel_mode++;
@@ -641,6 +669,7 @@ namespace FNPlugin.Propulsion
         public override void OnStart(StartState state)
         {
             Debug.Log("[KSPI]: ThermalNozzleController - start");
+            ReplacedFuel.TurnOverTanks(part);
 
             if (AttachedEngine == null)
                 AttachedEngine = part.FindModuleImplementing<ModuleEngines>();
@@ -738,6 +767,7 @@ namespace FNPlugin.Propulsion
                     upgradePartModule();
                 }
 
+                RestoreFuel();
                 LoadFuelModes();
 
                 SetupPropellants(fuel_mode);
@@ -795,6 +825,7 @@ namespace FNPlugin.Propulsion
 
             Fields[nameof(temperatureStr)].guiActive = showPartTemperature;
 
+            RestoreFuel();
             LoadFuelModes();
 
             SetupPropellants(fuel_mode);
@@ -1092,9 +1123,13 @@ namespace FNPlugin.Propulsion
         public void SetupPropellants(int newFuelMode, bool forward = true, bool notifySwitching = false)
         {
             if (_myAttachedReactor == null)
+            {
+                RememberFuel();
                 return;
+            }
 
             fuel_mode = newFuelMode;
+            RememberFuel();
 
             var chosenPropellant = fuelConfigNodes[fuel_mode];
 
@@ -1277,7 +1312,7 @@ namespace FNPlugin.Propulsion
 
         private void UpdatePropellantModeBehavior(ConfigNode chosenPropellant)
         {
-            _fuelmode = chosenPropellant.GetValue("guiName");
+            _fuelmode = chosenPropellant.GetValue("guiName")?.LocalizeRemoveGender();
             _propellantIsLFO = chosenPropellant.HasValue("isLFO") && bool.Parse(chosenPropellant.GetValue("isLFO"));
             _currentPropellantIsJet = chosenPropellant.HasValue("isJet") && bool.Parse(chosenPropellant.GetValue("isJet"));
             _propellantSootFactorFullThrotle = chosenPropellant.HasValue("maxSootFactor") ? float.Parse(chosenPropellant.GetValue("maxSootFactor")) : 0;
@@ -2269,7 +2304,7 @@ namespace FNPlugin.Propulsion
             foreach (var propellantNode in propNodes)
             {
                 var ispMultiplier = float.Parse(propellantNode.GetValue("ispMultiplier"));
-                var guiName = propellantNode.GetValue("guiName");
+                var guiName = propellantNode.GetValue("guiName")?.LocalizeRemoveGender();
                 returnStr.Append("<color=#ffdd00ff>");
                 returnStr.Append(guiName);
                 returnStr.Append("</color>\n<size=10>ISP: ");

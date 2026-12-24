@@ -177,6 +177,7 @@ namespace FNPlugin.Propulsion
         private void InitializeFuelSelector()
         {
             Debug.Log("[KSPI]: InitializeFuelSelector Setup Fuels Configurations for " + part.partInfo.title);
+            ReplacedFuel.TurnOverTanks(part);
 
             var chooseField = Fields["selectedFuel"];
 
@@ -200,6 +201,9 @@ namespace FNPlugin.Propulsion
 
                 Debug.Log("[KSPI]: InitializeFuelSelector Looking for config # " + selectedTankName);
                 _currentActiveConfiguration = _activeConfigurations.FirstOrDefault(m => m.ConfigName == selectedTankName);
+                // Fork: a drawing or a save with the name of a mixture whose resource was replaced (its FuelConfiguration may have no name of its own saved)
+                if (_currentActiveConfiguration == null && !string.IsNullOrEmpty(selectedTankName))
+                    _currentActiveConfiguration = _activeConfigurations.FirstOrDefault(m => m.fuelConfigurationName == ReplacedFuel.Renamed(selectedTankName));
 
                 if (_currentActiveConfiguration != null)
                 {

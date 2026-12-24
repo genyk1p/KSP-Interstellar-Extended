@@ -410,6 +410,8 @@ namespace FNPlugin.Propulsion
 
         public override void OnStart(PartModule.StartState state)
         {
+            ReplacedFuel.TurnOverTanks(part);
+
             if (state != StartState.Editor)
             {
                 if (vessel.FindPartModulesImplementing<FNGenerator>().Any(m => m.isHighPower) == false)
@@ -465,6 +467,10 @@ namespace FNPlugin.Propulsion
             // initialize propellant
             _allPropellantsFx = GetAllPropellants().Select(m => m.ParticleFXName ).Distinct().ToList();
             _vesselPropellants = ElectricEnginePropellant.GetPropellantsEngineForType(type);
+
+            // Fork: a saved fuel that is gone from the game is the one instead of it, before the search by the number below: the list is shorter now
+            if (_vesselPropellants != null && _vesselPropellants.All(m => m.PropellantName != propellantName))
+                propellantName = ReplacedFuel.Renamed(propellantName);
 
             if (propellantIsSaved || HighLogic.LoadedSceneIsEditor)
             {
