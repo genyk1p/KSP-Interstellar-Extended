@@ -201,6 +201,18 @@ namespace FNPlugin.Powermanagement
             return powerTakenPerSecond;
         }
 
+        /// <summary>
+        /// Fork: room for a product on the vessel, where a RequestResource of the same <paramref name="flow"/> would put it. A machine with
+        /// nowhere to put what it makes asks for no power and takes nothing in (near and in the background: RecipeStep.RoomShare).
+        /// </summary>
+        protected double RoomFor(PartResourceDefinition definition, ResourceFlowMode flow)
+        {
+            if (definition == null) return 0;
+            part.GetConnectedResourceTotals(definition.id, flow, out var amount, out var maxAmount, false);
+            // a tank full to the ninth digit is full: these machines make billionths of a unit a second
+            return maxAmount - amount > 1e-9 * maxAmount ? maxAmount - amount : 0;
+        }
+
         protected double ConsumeMegawatts(double requestedPower, bool allowCapacitor = true, bool allowKilowattHour = false, bool allowEc = false, double fixedDeltaTime = 0)
         {
             if (requestedPower.IsInfinityOrNaN())

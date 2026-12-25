@@ -829,7 +829,7 @@ namespace FNPlugin.Resources
 
             var orbitalDragDeltaVv = deltaTimeInSeconds * part.vessel.obt_velocity.normalized * -dEffectiveOrbitalVesselDragInNewton / totalVesselMassInKg;
             var solarPushDeltaVv = deltaTimeInSeconds * solarWindDirectionVector.normalized * -fSolarWindVesselForceInNewton / totalVesselMassInKg;
-            TimeWarp.GThreshold = 2;
+            Propulsion.WarpAcceleration.Allow(vessel, 2);
 
             if (!orbitalDragDeltaVv.x.IsInfinityOrNaN() && !orbitalDragDeltaVv.y.IsInfinityOrNaN() && !orbitalDragDeltaVv.z.IsInfinityOrNaN())
             {

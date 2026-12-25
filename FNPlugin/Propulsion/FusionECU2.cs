@@ -144,13 +144,19 @@ namespace FNPlugin.Propulsion
                 UnityEngine.Debug.LogWarning("[KSPI]: No Emitter Found om " + part.partInfo.title);
         }
 
+        /// <summary>
+        /// Fork: the share of the fusion that radiates. With the throttle closed there is none: fusionRatio says 1 then (what the engine
+        /// could do), and a silent Z-pinch or VISTA killed the crew of the ships near it and irradiated its own cabin.
+        /// </summary>
+        private double RadiatingRatio => curEngineT != null && curEngineT.currentThrottle > 0 && curEngineT.getIgnitionState ? fusionRatio : 0;
+
         private void UpdateKerbalismEmitter()
         {
             if (emitterController == null)
                 return;
 
-            emitterController.reactorActivityFraction = fusionRatio;
-            emitterController.exhaustActivityFraction = fusionRatio;
+            emitterController.reactorActivityFraction = RadiatingRatio;
+            emitterController.exhaustActivityFraction = RadiatingRatio;
             emitterController.fuelNeutronsFraction = CurrentActiveConfiguration.neutronRatio;
         }
 
@@ -559,7 +565,7 @@ namespace FNPlugin.Propulsion
                     ShutDown(Localizer.Format("#LOC_KSPIE_FusionECU2_PostMsg2"));//"Engines throttled down as they presently pose a radiation hazard"
             }
 
-            KillKerbalsWithRadiation(fusionRatio);
+            KillKerbalsWithRadiation(RadiatingRatio);
 
             hasIspThrottling = HasIspThrottling();
 

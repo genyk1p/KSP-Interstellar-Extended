@@ -17,7 +17,6 @@ namespace FNPlugin.Refinery
         {
             _efficiency *= efficiencyMultiplier;
             _part = part;
-            _vessel = part.vessel;
             _antimatterDefinition = antimatterDefinition;
 
             int techLevel = 0;

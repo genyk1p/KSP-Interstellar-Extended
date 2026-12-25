@@ -14,6 +14,8 @@ namespace FNPlugin.Resources
 
         [KSPField(isPersistant = true)] public double lastActiveTime;
         [KSPField(isPersistant = true)] public double electricalPowerRatio;
+        /// <summary>Fork: the power it received last, MW: the catch-up works with it. Below 0 — a save without the field.</summary>
+        [KSPField(isPersistant = true)] public double megajoulesPerSecond = -1;
 
         [KSPField(advancedTweakable = true, guiActive = false)] public double _availablePower;
         [KSPField(advancedTweakable = true, guiActive = false)] public double _resourceBarRatio;
@@ -56,12 +58,13 @@ namespace FNPlugin.Resources
 
             Fields[nameof(isActive)].guiName = Localizer.Format(activateTitle);
 
-            if (!isActive)
+            // 0: it has not worked yet (a new part, or a ship out of Homestead's store: its craft has no time of the last work)
+            if (!isActive || lastActiveTime <= 0)
                 return;
 
             var deltaTime = Planetarium.GetUniversalTime() - lastActiveTime;
 
-            _generator.Produce(electricalPowerRatio * powerCapacity * deltaTime);
+            _generator.Produce((megajoulesPerSecond >= 0 ? megajoulesPerSecond : electricalPowerRatio * powerPercentage * 0.01 * powerCapacity) * deltaTime);
         }
 
         public override void OnUpdate()
@@ -129,8 +132,19 @@ namespace FNPlugin.Resources
                     demand * 1E6 / GameConstants.lightSpeedSquared / 2000 / _antimatterDefinition.density * _generator.Efficiency));
             // megajoules only, no ElectricCharge (FixedUpdate: ConsumeFnResourcePerSecond)
             // FixedUpdate asks for powerPercentage × min(powerCapacity, stable supply)
-            Background.BackgroundConsumers.WriteRecipe(node, isActive && outputs.Count > 0, demand, getPowerPriority(), 0, 0, false,
-                null, outputs, nameof(lastActiveTime), powerPercentage * 0.01);
+            // all but its efficiency of the power becomes heat (FixedUpdate)
+            Background.BackgroundConsumers.WriteRecipe(node, isActive && outputs.Count > 0, demand, getPowerPriority(),
+                ReferenceEquals(_generator, null) ? 1 : HeatShare, 0, false, null, outputs, nameof(lastActiveTime), powerPercentage * 0.01);
+        }
+
+        /// <summary>Fork: the share of the power that becomes heat: what does not go into the antimatter (less than 0.01 % does).</summary>
+        internal double HeatShare => Math.Max(0, Math.Min(1, 1 - _generator.Efficiency));
+
+        /// <summary>Fork: MW the factory takes at most at its slider, and the heat of it, for the editor's heat window.</summary>
+        internal void EditorHeat(out double powerMW, out double heatMW)
+        {
+            powerMW = powerPercentage * 0.01 * powerCapacity;
+            heatMW = ReferenceEquals(_generator, null) ? powerMW : powerMW * HeatShare;
         }
 
         public void FixedUpdate()
@@ -140,6 +154,14 @@ namespace FNPlugin.Resources
 
             if (!isActive)
                 return;
+
+            if (RoomFor(_antimatterDefinition, ResourceFlowMode.STAGE_PRIORITY_FLOW) <= 0)
+            {
+                electricalPowerRatio = 0;
+                megajoulesPerSecond = 0;
+                productionRate = 0;
+                return;
+            }
 
             _availablePower = GetAvailableStableSupply(ResourceSettings.Config.ElectricPowerInMegawatt);
             _resourceBarRatio = GetResourceBarRatio(ResourceSettings.Config.ElectricPowerInMegawatt);
@@ -152,6 +174,10 @@ namespace FNPlugin.Resources
                 : ConsumeFnResourcePerSecond(energyRequestedInMegajoulesPerSecond, ResourceSettings.Config.ElectricPowerInMegawatt);
 
             electricalPowerRatio = energyRequestedInMegajoulesPerSecond > 0 ? energyProvidedInMegajoulesPerSecond / energyRequestedInMegajoulesPerSecond : 0;
+
+            megajoulesPerSecond = energyProvidedInMegajoulesPerSecond;
+
+            SupplyFnResourcePerSecond(energyProvidedInMegajoulesPerSecond * HeatShare, ResourceSettings.Config.WasteHeatInMegawatt);
 
             _generator.Produce(energyProvidedInMegajoulesPerSecond * (double)(decimal)Math.Round(TimeWarp.fixedDeltaTime, 7));
 

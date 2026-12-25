@@ -145,7 +145,32 @@ namespace FNPlugin.Background.Core
     /// </summary>
     public static class RecipeStep
     {
-        /// <summary>Runs the recipe on <paramref name="ledger"/>; returns the scale it ran at (0..1).</summary>
+        /// <summary>
+        /// The share of the step's full output there is room for, 0..1: the output with the most room counts, as the machine works
+        /// while anything of what it makes can be stored. 1 without outputs. A machine with no room asks for no power and takes
+        /// nothing in.
+        /// </summary>
+        public static double RoomShare(ResourceLedger ledger, IList<KeyValuePair<string, double>> outputs, double elapsedSeconds)
+        {
+            if (ledger == null || outputs == null || !(elapsedSeconds > 0) || double.IsInfinity(elapsedSeconds)) return 1;
+            var any = false;
+            var best = 0.0;
+            foreach (var output in outputs)
+            {
+                var made = output.Value * elapsedSeconds;
+                if (!(made > 0)) continue;
+                any = true;
+                var room = ledger.Room(output.Key);
+                if (room > 1e-9 * ledger.Capacity(output.Key))
+                    best = Math.Max(best, Math.Min(1, room / made));
+            }
+            return any ? best : 1;
+        }
+
+        /// <summary>
+        /// Runs the recipe on <paramref name="ledger"/>; returns the scale it ran at (0..1): by its power, its inputs and the room
+        /// for what it makes (<see cref="RoomShare"/>), and only then takes the inputs.
+        /// </summary>
         public static double Run(ResourceLedger ledger, IList<KeyValuePair<string, double>> inputs, IList<KeyValuePair<string, double>> outputs,
             double share, double minimumShare, double elapsedSeconds)
         {
@@ -153,6 +178,8 @@ namespace FNPlugin.Background.Core
             var scale = double.IsNaN(share) ? 0 : Math.Max(0, Math.Min(1, share));
             if (scale <= 0 || scale < minimumShare) return 0;
 
+            scale = Math.Min(scale, RoomShare(ledger, outputs, elapsedSeconds));
+            if (!(scale > 0)) return 0;
             if (inputs != null)
                 foreach (var input in inputs)
                 {
@@ -175,14 +202,14 @@ namespace FNPlugin.Background.Core
     /// <summary>
     /// What each unloaded receiver takes from each transmitter, as it last computed it. Kerbalism runs unloaded vessels
     /// one at a time, each at its own time, so a receiver counts the others' last intake against the transmitter — as a
-    /// loaded receiver counts the other loaded ones by their current received power
-    /// (BeamedPowerReceiver.GetEnumeratedPowerFromSatelliteForAllLoadedVessels: CurrentRecievedPower, after efficiency).
+    /// loaded receiver counts the other loaded ones by what they take of the beam now
+    /// (BeamedPowerReceiver.GetEnumeratedPowerFromSatelliteForAllLoadedVessels: AvailablePower, before their efficiency).
     /// </summary>
     public sealed class BeamUsage<TReceiver>
     {
         private readonly Dictionary<TReceiver, Dictionary<Guid, double>> _byReceiver = new Dictionary<TReceiver, Dictionary<Guid, double>>();
 
-        /// <summary>Received power of the other receivers from <paramref name="transmitter"/>, MW; <paramref name="counts"/> says which receivers still count.</summary>
+        /// <summary>What the other receivers take of the beam of <paramref name="transmitter"/>, MW at their inputs; <paramref name="counts"/> says which receivers still count.</summary>
         public double UsedByOthers(Guid transmitter, TReceiver self, Func<TReceiver, bool> counts)
         {
             var used = 0.0;
@@ -196,7 +223,7 @@ namespace FNPlugin.Background.Core
             return used;
         }
 
-        /// <summary>Replaces the receiver's intake (MW received per transmitter).</summary>
+        /// <summary>Replaces the receiver's intake (MW of the beam per transmitter, at its input).</summary>
         public void Set(TReceiver receiver, IEnumerable<KeyValuePair<Guid, double>> received)
         {
             var map = new Dictionary<Guid, double>();

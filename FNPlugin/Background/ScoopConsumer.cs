@@ -191,6 +191,7 @@ namespace FNPlugin.Background
             node.SetValue(nameof(ScoopOrbitKeeping.scoopState), nameof(ScoopState.Off), true);
             node.SetValue(nameof(ScoopOrbitKeeping.scoopKeeping), "False", true);
             node.SetValue(nameof(ScoopOrbitKeeping.scoopStopReason), reason, true);
+            node.SetValue(nameof(ScoopOrbitKeeping.scoopRefused), "False", true);   // it worked and stopped: not a trial refused
             Say(vessel, node, ScoopTexts.L("Stopped", reason));
         }
 

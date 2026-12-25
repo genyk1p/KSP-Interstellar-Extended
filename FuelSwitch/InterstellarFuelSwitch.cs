@@ -9,15 +9,6 @@ using UnityEngine;
 
 namespace InterstellarFuelSwitch
 {
-    // habitat state
-    public enum State
-    {
-        disabled,        // hab is disabled
-        enabled,         // hab is enabled
-        pressurizing,    // hab is pressurizing (between uninhabited and habitats)
-        depressurizing,  // hab is depressurizing (between enabled and disabled)
-    }
-
     public class IfsResource
     {
         public string name;
@@ -248,7 +239,7 @@ namespace InterstellarFuelSwitch
 
                 initialMass = (double)(decimal)part.prefabMass * initialMassMultiplier;
 
-                UpdateHabitat(_selectedTank);
+                UpdateHabitat(_selectedTank, false);
             }
             catch (Exception e)
             {
@@ -672,7 +663,12 @@ namespace InterstellarFuelSwitch
         {
             FindSelectedTank(calledByPlayer);
 
-            if (calledByPlayer) keptResources = "";
+            if (calledByPlayer)
+            {
+                keptResources = "";
+                // fork: a tank changed in flight weighs as one of its new kind (upstream kept the old dry mass: a tank for 48 t of kerosene of 0.6 t)
+                dryMass = 0;
+            }
             var kept = keptResources.Split(';');
 
             // update txt and index for future
@@ -722,7 +718,7 @@ namespace InterstellarFuelSwitch
                     configuredFlowStates = string.Empty;
             }
 
-            UpdateHabitat(_selectedTank);
+            UpdateHabitat(_selectedTank, calledByPlayer);
 
             for (var resourceId = 0; resourceId < _selectedTank.resources.Count; resourceId++)
             {
@@ -798,6 +794,9 @@ namespace InterstellarFuelSwitch
                 {
                     currentPart.AddResource(resourceNode);
                 }
+                // fork: the air and the shielding of the cabin are new objects now; Kerbalism's module held the old ones till the next load
+                if (currentPart == part)
+                    StartHabitat();
             }
 
             UpdateCost();
@@ -1110,6 +1109,9 @@ namespace InterstellarFuelSwitch
         // Note: do note remove, it is called by KSP
         public void Update()
         {
+            // Kerbalism's Habitat takes the seats of the part's prefab (none) at its start and whenever the player opens the cabin
+            ApplyCrewCapacity();
+
             if (HighLogic.LoadedSceneIsFlight)
             {
                 UpdateGuiResourceMass();
@@ -1538,9 +1540,17 @@ namespace InterstellarFuelSwitch
 
                 GUILayout.BeginVertical();
 
+                // fork: the window obeys the same rule as the button that opens it: in flight only an empty tank that may be changed there
+                // (allowedToSwitch, Update), and not into one with fewer seats than there are people inside
+                var mayChange = !HighLogic.LoadedSceneIsFlight || allowedToSwitch;
+                if (!mayChange)
+                    GUILayout.Label(Localizer.Format(availableInFlight ? "#LOC_IFS_FuelSwitch_notEmpty" : "#LOC_IFS_FuelSwitch_notInFlight"));
+
                 foreach (var tank in _modularTankList)
                 {
+                    if (!mayChange) break;
                     if (!tank.hasTech) continue;
+                    if (controlCrewCapacity && HighLogic.LoadedSceneIsFlight && CrewRoom(tank) < part.protoModuleCrew.Count) continue;
 
                     GUILayout.BeginHorizontal();
                     if (GUILayout.Button(tank.GuiName, GUILayout.ExpandWidth(true)))
@@ -1591,18 +1601,26 @@ namespace InterstellarFuelSwitch
             }
         }
 
-        private void UpdateHabitat(IFSmodularTank currentTank)
+        /// <summary>Kerbals the part has room for with this tank.</summary>
+        private int CrewRoom(IFSmodularTank tank) => (int)Math.Round(tank.crewCapacity * storedSurfaceMultiplier);
+
+        private void ApplyCrewCapacity()
+        {
+            if (!controlCrewCapacity || _selectedTank == null)
+                return;
+            var room = CrewRoom(_selectedTank);
+            // a cabin the player has shut (Kerbalism's Habitat) lets nobody in
+            var open = _habitatModule == null || _habitatStateField == null || Convert.ToString(_habitatStateField.GetValue(_habitatModule)) == "enabled";
+            part.CrewCapacity = open ? room : 0;
+            part.crewTransferAvailable = open && room > 0;
+        }
+
+        private void UpdateHabitat(IFSmodularTank currentTank, bool calledByPlayer)
         {
             if (currentTank == null)
                 return;
 
-            if (controlCrewCapacity)
-            {
-                var newCrewCapacity = (int)Math.Round(_selectedTank.crewCapacity * storedSurfaceMultiplier);
-                Debug.Log("[IFS]: SetupTankInPart Set CrewCapacity : " + newCrewCapacity);
-                part.CrewCapacity = newCrewCapacity;
-                part.crewTransferAvailable = newCrewCapacity > 0;
-            }
+            ApplyCrewCapacity();
 
             double volume = currentTank.habitatVolume;
             double surface = currentTank.habitatSurface;
@@ -1616,10 +1634,20 @@ namespace InterstellarFuelSwitch
                 _habitatSurfaceField?.SetValue(surface * storedSurfaceMultiplier, _habitatModule);
                 _habitatToggleField?.SetValue(volume > 0, _habitatModule);
 
+                // fork: a load without a change of the tank leaves the cabin as it was saved — shut or open, its air and CO2; only what a cabin
+                // cannot have been is put right (no volume: shut)
+                var changed = calledByPlayer || HighLogic.LoadedSceneIsEditor;
+                if (!changed && volume > 0)
+                {
+                    ApplyCrewCapacity();
+                    return;
+                }
+
                 if (_habitatStateField != null)
                 {
-                    var newState = volume > 0 ? State.enabled : State.disabled;
-                    _habitatStateField.SetValue((int)newState, _habitatModule);
+                    // fork: by its name: Kerbalism's numbers are the other way round (0 — enabled, 1 — disabled)
+                    var states = _habitatStateField.FieldInfo.FieldType;
+                    _habitatStateField.SetValue(Enum.Parse(states, volume > 0 ? "enabled" : "disabled"), _habitatModule);
                 }
 
                 var atmosphere = part.Resources["Atmosphere"];
@@ -1643,10 +1671,7 @@ namespace InterstellarFuelSwitch
                     moistAtmosphere.maxAmount = volume * 1e3 * storedVolumeMultiplier;
                 }
 
-                if (_habitatOnStartMethod != null)
-                {
-                    _habitatOnStartMethod.Invoke(_habitatModule, new object[] { (int)StartState.None });
-                }
+                StartHabitat();
 
                 if (_volumeField != null)
                 {
@@ -1665,6 +1690,22 @@ namespace InterstellarFuelSwitch
             {
                 Debug.LogError("[IFS]: UpdateKerbalismHabitat "+ e.Message);
             }
+        }
+
+        /// <summary>Kerbalism's Habitat takes the cabin as it is now: its volume, its resources.</summary>
+        private void StartHabitat()
+        {
+            if (_habitatOnStartMethod == null || _habitatModule == null) return;
+            try
+            {
+                _habitatOnStartMethod.Invoke(_habitatModule, new object[] { (int)StartState.None });
+            }
+            catch (Exception e)
+            {
+                Debug.LogError("[IFS]: Kerbalism's Habitat of " + part.partInfo?.name + " did not start anew: " + e);
+            }
+            // after it: Habitat.OnStart takes the seats of the part's prefab, which has none
+            ApplyCrewCapacity();
         }
     }
 }

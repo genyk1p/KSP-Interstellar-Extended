@@ -184,8 +184,6 @@ namespace FNPlugin.Refinery.Activity
             if (isDeployed && deployedMaxTemperature > 0)
                 part.skinMaxTemp = deployedMaxTemperature;   // fork: it set the temperature, every load made an open dish glow at its limit
 
-            _intakesList = _vessel.FindPartModulesImplementing<AtmosphericIntake>();
-
             if (!string.IsNullOrEmpty(animName))
             {
                 _scoopAnimation = localPart.FindModelAnimators(animName).First();
@@ -290,7 +288,6 @@ namespace FNPlugin.Refinery.Activity
         double _spareRoomKryptonMass;
         double _spareRoomSodiumMass;
 
-        List<AtmosphericIntake> _intakesList; // create a new list for keeping track of atmo intakes
 
         public override void UpdateFrame(double rateMultiplier, double powerFraction, double productionModifier, bool allowOverflow, double fixedDeltaTime, bool isStartup = false)
         {
@@ -306,7 +303,7 @@ namespace FNPlugin.Refinery.Activity
         {
              // add any atmosphere intake localPart on the vessel to our list
             double tempAir = 0; // reset tempAir before we go into the list
-            foreach (AtmosphericIntake intake in _intakesList) // go through the list
+            foreach (var intake in _vessel.FindPartModulesImplementing<AtmosphericIntake>()) // of the vessel as it is now: ships dock and undock
             {
                 // add the current intake's finalAir to our tempAir. When done with the foreach cycle, we will have the total amount of air these intakes collect per cycle
                 tempAir += intake.FinalAir;
@@ -451,7 +448,6 @@ namespace FNPlugin.Refinery.Activity
 
         public void ExtractAir(double rateMultiplier, double powerFraction, double productionModifier, bool allowOverflow, double fixedDeltaTime, bool offlineCollecting)
         {
-            // the vessel the part is on now: a process switched on before an undocking still remembers the old one in _vessel
             var vesselNow = _resources.Vessel;
             var place = PlaceOf(vesselNow);
             // chem-tz 2.7 (1): the composition, and with it EnergyPerTon, comes first: the rate below divides by it. It used to

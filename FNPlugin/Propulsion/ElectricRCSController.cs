@@ -281,14 +281,24 @@ namespace FNPlugin.Propulsion
             _powerConsumptionStrField = Fields[nameof(powerConsumptionStr)];
             _powerConsumptionStrField.guiActive = showConsumption;
 
-            maxStoredPower = bufferMult * maxThrust * powerMult * maxIsp * PhysicsGlobals.GravitationalAcceleration / (efficiency * 1000.0);
+            maxStoredPower = bufferMult * MaxThrust * powerMult * maxIsp * PhysicsGlobals.GravitationalAcceleration / (efficiency * 1000.0);
+        }
+
+        /// <summary>Fork: the thrust of its block, kN (no part sets maxThrust: the power shown and the buffer were those of 1 kN).</summary>
+        private double MaxThrust
+        {
+            get
+            {
+                var blocks = part.FindModulesImplementing<ModuleRCSFX>();
+                return rcsIndex < blocks.Count ? blocks[rcsIndex].thrusterPower : maxThrust;
+            }
         }
 
         public override string GetInfo()
         {
             var returnStr = StringBuilderCache.Acquire();
 
-            maxStoredPower = 0.5 * powerMult * maxThrust * maxIsp * PhysicsGlobals.GravitationalAcceleration / (efficiency * 1000.0);
+            maxStoredPower = 0.5 * powerMult * MaxThrust * maxIsp * PhysicsGlobals.GravitationalAcceleration / (efficiency * 1000.0);
 
             returnStr.AppendLine("Max Power:" + maxStoredPower.ToString("F3") + " MW");
 

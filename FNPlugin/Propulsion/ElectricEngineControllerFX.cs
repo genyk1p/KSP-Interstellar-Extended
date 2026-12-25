@@ -192,6 +192,8 @@ namespace FNPlugin.Propulsion
         double _maxIsp;
         double _effectiveIsp;
         double _ispPersistent;
+        /// <summary>The propellant <see cref="_ispPersistent"/> is of.</summary>
+        private ElectricEnginePropellant _ispPropellant;
         double effectPower;
         double _maximumThrustFromPower = 0.001;
 
@@ -596,8 +598,8 @@ namespace FNPlugin.Propulsion
             // Base class update
             base.OnUpdate();
 
-            // stop engines and drop out of timewarp when X pressed
-            if (vessel.packed && storedThrottle > 0 && Input.GetKeyDown(KeyCode.X))
+            // stop engines and drop out of timewarp when the throttle cut-off key (X by default) is pressed
+            if (vessel.packed && storedThrottle > 0 && GameSettings.THROTTLE_CUTOFF.GetKeyDown())
             {
                 // Return to realtime
                 TimeWarp.SetRate(0, true);
@@ -842,10 +844,12 @@ namespace FNPlugin.Propulsion
                 if (vessel.packed == false)
                 {
                     // allow throttle to be used up to Geeforce threshold
-                    TimeWarp.GThreshold = GThreshold;
+                    if (_attachedEngine.finalThrust > 0)
+                        WarpAcceleration.Allow(vessel, GThreshold);
 
                     _isFullyStarted = true;
                     _ispPersistent = _attachedEngine.realIsp;
+                    _ispPropellant = CurrentPropellant;
 
                     thrust_d = _attachedEngine.requestedMassFlow * PhysicsGlobals.GravitationalAcceleration * _ispPersistent;
 
@@ -856,6 +860,13 @@ namespace FNPlugin.Propulsion
                     _warpToReal = true; // Set to true for transition to realtime
 
                     thrust_d = calculated_thrust;
+
+                    // fork: the propellant was changed on rails: its own specific impulse (the stock module does not count realIsp there)
+                    if (!ReferenceEquals(_ispPropellant, CurrentPropellant))
+                    {
+                        _ispPersistent = _attachedEngine.atmosphereCurve.Evaluate(0);
+                        _ispPropellant = CurrentPropellant;
+                    }
 
                     // stops the warp with a message from the first steps on rails too (see ModuleEnginesWarp.OnFixedUpdate)
                     ratioHeadingVersusRequest = vessel.PersistHeading(_vesselChangedSioCountdown > 0, canDropOutOfTimeWarp: true);

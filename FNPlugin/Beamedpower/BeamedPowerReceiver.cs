@@ -1151,8 +1151,7 @@ namespace FNPlugin.Beamedpower
             node.SetValue(Background.BackgroundBeams.SpotsizeNormalizationExponent, Background.BackgroundSnapshot.Number(SpotsizeNormalizationExponent), true);
             node.SetValue(Background.BackgroundBeams.CanBeActiveInAtmosphere, DetermineCanBeActiveInAtmosphere(dynamicPressure).ToString(), true);
 
-            // the bands CalculateInputPower selects from: the active one when switchable (for every wavelength), else all
-            node.SetValue(Background.BackgroundBeams.SingleBand, canSwitchBandwidthInEditor.ToString(), true);
+            // the bands CalculateInputPower selects from: the active one when switchable, else all
             var bands = canSwitchBandwidthInEditor
                 ? (activeBandwidthConfiguration != null ? new List<BandwidthConverter> { activeBandwidthConfiguration } : new List<BandwidthConverter>())
                 : BandwidthConverters;
@@ -1595,6 +1594,11 @@ namespace FNPlugin.Beamedpower
                     fnRadiator.canRadiateHeat = true;
                     fnRadiator.radiatorIsEnabled = true;
                 }
+                // fork: a slave made a radiator gave its master the last power it had received, with the beam off too
+                total_thermal_power_provided = 0;
+                powerInputMegajoules = 0;
+                powerInputMegajoulesMax = 0;
+                ThermalPower = 0;
                 PowerDown();
                 return;
             }
@@ -1637,7 +1641,8 @@ namespace FNPlugin.Beamedpower
                     if (isThermalReceiverSlave || thermalMode)
                     {
                         slavesAmount = thermalReceiverSlaves.Count;
-                        slavesPower = thermalReceiverSlaves.Sum(m => m.total_thermal_power_provided);
+                        // fork: of this vessel only, switched on and not radiating (a torn off or undocked slave stayed in the sum)
+                        slavesPower = thermalReceiverSlaves.Where(m => m != null && m.vessel == vessel && m.receiverIsEnabled && !m.radiatorMode).Sum(m => m.total_thermal_power_provided);
 
                         total_thermal_power_available = thermalSolarInputMegajoules + total_beamed_power + slavesPower;
                         total_thermal_power_provided = Math.Min(MaximumReceiverPowerCapacity, total_thermal_power_available);
@@ -1775,7 +1780,8 @@ namespace FNPlugin.Beamedpower
             _activeSatsIncr = 0;
 
 
-            if (!solarPowerMode)
+            // fork: nor as a radiator, it took the beam from the others and gave nothing
+            if (!solarPowerMode && !radiatorMode)
             {
                 _deactivateTimer = 0;
 
@@ -1786,10 +1792,24 @@ namespace FNPlugin.Beamedpower
                     beamedPowerData.IsAlive = false;
                 }
 
+                var bands = (canSwitchBandwidthInEditor ? new List<BandwidthConverter> { activeBandwidthConfiguration } : BandwidthConverters).Where(m => m != null)
+                    .Select(m => new Background.Core.BeamBand
+                    {
+                        MinimumWavelength = m.minimumWavelength,
+                        MaximumWavelength = m.maximumWavelength,
+                        ElectricEfficiency = m.MaxElectricEfficiencyPercentage / 100,
+                        ThermalEfficiency = m.MaxThermalEfficiencyPercentage / 100
+                    }).ToList();
+
+                // what the receiver can still take, of all the transmitters together (upstream: of each)
+                var maximumRoom = maximumReceiverPowerCapacity * powerCapacityEfficiency;
+                var currentRoom = Math.Min(maximumReceiverPowerCapacity * PowerRatio, maximumRoom);
+
                 //loop all connected beamed power transmitters
-                foreach (var connectedTransmitterEntry in InterstellarBeamedPowerHelper.GetConnectedTransmitters(this))
+                foreach (var connected in InterstellarBeamedPowerHelper.GetConnectedTransmitters(this))
                 {
-                    var transmitter = connectedTransmitterEntry.Key;
+                    var transmitter = connected.Key;
+                    var routes = connected.Value;
 
                     if (!_receivedPower.TryGetValue(transmitter.Vessel, out ReceivedPowerData beamedPowerData))
                     {
@@ -1799,116 +1819,47 @@ namespace FNPlugin.Beamedpower
                             Receiver = this,
                             Transmitter = transmitter
                         };
-                        _receivedPower[beamedPowerData.Transmitter.Vessel] = beamedPowerData;
+                        _receivedPower[transmitter.Vessel] = beamedPowerData;
                     }
 
-                    // first reset owm received power to get correct amount received by others
                     beamedPowerData.IsAlive = true;
-                    beamedPowerData.AvailablePower = 0;
-                    beamedPowerData.NetworkPower = 0;
-                    beamedPowerData.Wavelengths = string.Empty;
-                    beamedPowerData.CurrentRecievedPower = 0;
-                    beamedPowerData.MaximumReceivedPower = 0;
-                    beamedPowerData.ReceiverEfficiency = 0;
-
-                    KeyValuePair<MicrowaveRoute, IList<VesselRelayPersistence>> keyValuePair = connectedTransmitterEntry.Value;
-                    beamedPowerData.Route = keyValuePair.Key;
-                    beamedPowerData.Relays = keyValuePair.Value;
-
-                    // convert initial beamed power from source into MegaWatt
+                    beamedPowerData.Transmitter = transmitter;
+                    beamedPowerData.Route = routes[0].Key;
+                    beamedPowerData.Relays = routes[0].Value;
                     beamedPowerData.TransmitPower = transmitter.getAvailablePowerInMW();
-
-                    beamedPowerData.NetworkCapacity = beamedPowerData.Relays != null && beamedPowerData.Relays.Count > 0
+                    beamedPowerData.NetworkCapacity = beamedPowerData.Relays.Count > 0
                         ? Math.Min(beamedPowerData.TransmitPower, beamedPowerData.Relays.Min(m => m.PowerCapacity))
                         : beamedPowerData.TransmitPower;
-
-                    // calculate maximum power available from beamed power network
-                    beamedPowerData.PowerUsageOthers = GetEnumeratedPowerFromSatelliteForAllLoadedVessels(beamedPowerData.Transmitter, this);
-
-                    // add to available network power
                     beamedPowerData.NetworkPower = beamedPowerData.NetworkCapacity;
+                    beamedPowerData.PowerUsageOthers = GetEnumeratedPowerFromSatelliteForAllLoadedVessels(transmitter, this);
 
-                    // initialize remaining power
-                    beamedPowerData.RemainingPower = Math.Max(0, beamedPowerData.NetworkCapacity - beamedPowerData.PowerUsageOthers);
+                    // the same count as of an unloaded receiver (BackgroundBeams)
+                    var beams = InterstellarBeamedPowerHelper.Beams(transmitter, routes);
+                    var intake = Background.Core.BeamReception.FromTransmitter(beams, beamedPowerData.TransmitPower, beamedPowerData.PowerUsageOthers, bands, thermalMode, currentRoom);
+                    var intakeMax = Background.Core.BeamReception.FromTransmitter(beams, beamedPowerData.TransmitPower, beamedPowerData.PowerUsageOthers, bands, thermalMode, maximumRoom);
+                    currentRoom -= intake.ReceivedMW;
+                    maximumRoom -= intakeMax.ReceivedMW;
 
-                    foreach (var powerBeam in beamedPowerData.Transmitter.SupportedTransmitWavelengths)
+                    beamedPowerData.CurrentRecievedPower = intake.ReceivedMW;
+                    beamedPowerData.MaximumReceivedPower = intakeMax.ReceivedMW;
+                    beamedPowerData.AvailablePower = intake.InputMW;
+                    beamedPowerData.RemainingPower = Math.Max(0, beamedPowerData.NetworkCapacity - beamedPowerData.PowerUsageOthers - intake.InputMW);
+                    beamedPowerData.ReceiverEfficiency = intake.InputMW > 0 ? 100 * intake.ReceivedMW / intake.InputMW : 0;
+                    beamedPowerData.Wavelengths = intakeMax.Wavelengths == null ? string.Empty : string.Join(",", intakeMax.Wavelengths.Select(WavelengthToText).ToArray());
+
+                    _totalConversionWasteHeatProduction += intake.ConversionHeatMW;
+                    total_beamed_power += intake.ReceivedMW;
+                    total_beamed_power_max += intakeMax.ReceivedMW;
+                    total_beamed_wasteheat += intake.ConversionHeatMW;
+                    total_sat_efficiency_fraction += intake.InputMW > 0 ? intake.ReceivedMW * intake.ReceivedMW / intake.InputMW : 0;
+
+                    if (!(intake.ReceivedMW > 0)) continue;
+
+                    _activeSatsIncr++;
+                    foreach (var route in routes.Where(m => intake.Wavelengths.Contains(m.Key.WaveLength)))
                     {
-                        // select active or compatible brandWith Converter
-                        var selectedBrandWith = canSwitchBandwidthInEditor
-                            ? activeBandwidthConfiguration
-                            : BandwidthConverters.FirstOrDefault(m => (powerBeam.wavelength >= m.minimumWavelength && powerBeam.wavelength <= m.maximumWavelength));
-
-                        // skip if no compatible receiver bandwidth found
-                        if (selectedBrandWith == null)
-                            continue;
-
-                        var maximumRoutePower = (powerBeam.nuclearPower + powerBeam.solarPower) *beamedPowerData.Route.Efficiency * 0.001;
-
-                        // subtract any power already received by other receivers
-                        var remainingPowerInBeam = Math.Min(beamedPowerData.RemainingPower, maximumRoutePower);
-
-                        // skip if no power remaining
-                        if (remainingPowerInBeam <= 0)
-                            continue;
-
-                        // construct displayed wavelength
-                        if (beamedPowerData.Wavelengths.Length > 0)
-                            beamedPowerData.Wavelengths += ",";
-                        beamedPowerData.Wavelengths += WavelengthToText(powerBeam.wavelength);
-
-                        // take into account maximum route capacity
-                        var beamNetworkPower = beamedPowerData.Relays != null && beamedPowerData.Relays.Count > 0
-                            ? Math.Min(remainingPowerInBeam, beamedPowerData.Relays.Min(m => m.PowerCapacity))
-                            : remainingPowerInBeam;
-
-                        // subtract from remaining power
-                        beamedPowerData.RemainingPower = Math.Max(0, beamedPowerData.RemainingPower - beamNetworkPower);
-
-                        var currentRecievalPower = Math.Min(maximumReceiverPowerCapacity * PowerRatio, maximumReceiverPowerCapacity * powerCapacityEfficiency);
-                        var maximumRecievalPower = maximumReceiverPowerCapacity * powerCapacityEfficiency;
-
-                        // get effective beamtoPower efficiency
-                        var efficiencyPercentage = thermalMode
-                            ? selectedBrandWith.MaxThermalEfficiencyPercentage
-                            : selectedBrandWith.MaxElectricEfficiencyPercentage;
-
-                        // convert to fraction
-                        var efficiencyFraction = efficiencyPercentage / 100;
-
-                        // limit by amount of beampower the reciever is able to process
-                        var satPower = Math.Min(currentRecievalPower, beamNetworkPower * efficiencyFraction);
-                        var satPowerMax = Math.Min(maximumRecievalPower, beamNetworkPower * efficiencyFraction);
-                        var satWasteheat = Math.Min(currentRecievalPower, beamNetworkPower * (1 - efficiencyFraction));
-
-                        // calculate wasteheat by power conversion
-                        var conversionWasteheat = (thermalMode ? 0.05 : 1) * satPower * (1 - efficiencyFraction);
-
-                        // generate conversion wasteheat
-                        _totalConversionWasteHeatProduction += conversionWasteheat; // + missedPowerPowerWasteheat;
-
-                        // register amount of raw power recieved
-                        beamedPowerData.CurrentRecievedPower = satPower;
-                        beamedPowerData.MaximumReceivedPower = satPowerMax;
-                        beamedPowerData.ReceiverEfficiency = efficiencyPercentage;
-                        beamedPowerData.AvailablePower = satPower > 0 && efficiencyFraction > 0 ? satPower / efficiencyFraction : 0;
-
-                        // convert raw power into effective power
-                        total_beamed_power += satPower;
-                        total_beamed_power_max += satPowerMax;
-                        total_beamed_wasteheat += satWasteheat;
-                        total_sat_efficiency_fraction += satPower * efficiencyFraction;
-
-                        if (!(satPower > 0)) continue;
-
-                        _activeSatsIncr++;
-
-                        if (beamedPowerData.Relays == null) continue;
-
-                        foreach (var relay in beamedPowerData.Relays)
-                        {
-                            usedRelays.Add(relay);
-                        }
-                        _networkDepth = Math.Max(_networkDepth, beamedPowerData.Relays.Count);
+                        usedRelays.UnionWith(route.Value);
+                        _networkDepth = Math.Max(_networkDepth, route.Value.Count);
                     }
                 }
 
@@ -2036,9 +1987,10 @@ namespace FNPlugin.Beamedpower
 
         public double GetCurrentReceivedPower(VesselMicrowavePersistence vmp)
         {
-            if (receiverIsEnabled && _receivedPower.TryGetValue(vmp.Vessel, out var data))
+            if (receiverIsEnabled && !radiatorMode && !solarPowerMode && _receivedPower.TryGetValue(vmp.Vessel, out var data))
             {
-                return data.CurrentRecievedPower;
+                // fork: what went into the receiver, not what came out of it
+                return data.AvailablePower;
             }
 
             return 0;

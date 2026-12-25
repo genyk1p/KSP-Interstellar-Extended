@@ -365,7 +365,7 @@ namespace FNPlugin.Propulsion
                     case (int)GenerationType.Mk6: return wasteheatMk6;
                     case (int)GenerationType.Mk7: return wasteheatMk7;
                     case (int)GenerationType.Mk8: return wasteheatMk8;
-                    default: return maxThrustMk9;
+                    default: return wasteheatMk9;
                 }
             }
         }
@@ -450,11 +450,10 @@ namespace FNPlugin.Propulsion
             var displayName = GetModuleDisplayName();
             var className = GetType().Name;
 
+            // fork: the group of this module's own field; upstream wrote it into the field's attribute, one for all modules of the class —
+            // the stock engines' fields below moved into this group on every other engine of the game
             foreach (var field in Fields)
-            {
-                field.Attribute.groupName = className;
-                field.Attribute.groupDisplayName = displayName;
-            }
+                field.group = new BasePAWGroup(className, displayName, false);
 
             foreach (var field in Events)
             {
@@ -466,10 +465,7 @@ namespace FNPlugin.Propulsion
             if (moduleEngines != null)
             {
                 foreach (var field in moduleEngines.Fields)
-                {
-                    field.Attribute.groupName = className;
-                    field.Attribute.groupDisplayName = displayName;
-                }
+                    field.group = new BasePAWGroup(className, displayName, false);
 
                 foreach (var field in moduleEngines.Events)
                 {
@@ -613,22 +609,24 @@ namespace FNPlugin.Propulsion
                 ratioSum += fuelRatio1;
                 densitySum += _fuelResourceDefinition1.density * fuelRatio1;
             }
+            // fork: the player's mixture, as Update gives it to the stock engine: on rails the slider did nothing
+            var mixture = Fields[nameof(mixedRatioPercentage)].guiActive ? Math.Max(1e-10, mixedRatioPercentage / 100) : 1;
             if (_fuelResourceDefinition2 != null)
             {
-                ratioSum += fuelRatio2;
-                densitySum += _fuelResourceDefinition2.density * fuelRatio2;
+                ratioSum += fuelRatio2 * mixture;
+                densitySum += _fuelResourceDefinition2.density * fuelRatio2 * mixture;
             }
             if (_fuelResourceDefinition3 != null)
             {
-                ratioSum += fuelRatio3;
-                densitySum += _fuelResourceDefinition3.density * fuelRatio3;
+                ratioSum += fuelRatio3 * mixture;
+                densitySum += _fuelResourceDefinition3.density * fuelRatio3 * mixture;
             }
 
             averageDensity = densitySum / ratioSum;
 
             fuelFactor1 = _fuelResourceDefinition1 != null ? fuelRatio1/ratioSum : 0;
-            fuelFactor2 = _fuelResourceDefinition2 != null ? fuelRatio2/ratioSum : 0;
-            fuelFactor3 = _fuelResourceDefinition3 != null ? fuelRatio3/ratioSum : 0;
+            fuelFactor2 = _fuelResourceDefinition2 != null ? fuelRatio2 * mixture / ratioSum : 0;
+            fuelFactor3 = _fuelResourceDefinition3 != null ? fuelRatio3 * mixture / ratioSum : 0;
         }
 
         private void DetermineTechLevel()
@@ -653,6 +651,9 @@ namespace FNPlugin.Propulsion
 
             EngineGenerationType = (GenerationType) numberOfAvailableUpgradeTechs;
         }
+
+        /// <summary>The mixture the stock engine's density and the rails' fuel factors were last counted for.</summary>
+        private float _mixtureSetUp = float.NaN;
 
         public void Update()
         {
@@ -689,6 +690,14 @@ namespace FNPlugin.Propulsion
                     }
 
                     totalMass += currentPropellant.ratio * currentPropellant.resourceDef.density;
+                }
+
+                // fork: the stock engine counts its flow by the density of the mixture, and that only when it loads its propellants
+                if (_mixtureSetUp != mixedRatioPercentage)
+                {
+                    _curEngineT.SetupPropellant();
+                    UpdateFuelFactors();
+                    _mixtureSetUp = mixedRatioPercentage;
                 }
 
                 _compositeIsp = 0;
@@ -778,7 +787,7 @@ namespace FNPlugin.Propulsion
                     fuelAmountsRatio3 = _percentageFuelRemaining3.ToString("0.000") + "% ";
                 }
                 else
-                    _fuelAmountsRatioField3.guiActive = true;
+                    _fuelAmountsRatioField3.guiActive = false;
             }
         }
 
@@ -825,8 +834,8 @@ namespace FNPlugin.Propulsion
 
         public override void OnUpdate()
         {
-            // stop engines and drop out of timewarp when X pressed
-            if (vessel.packed && storedThrottle > 0 && Input.GetKeyDown(KeyCode.X))
+            // stop engines and drop out of timewarp when the throttle cut-off key (X by default) is pressed
+            if (vessel.packed && storedThrottle > 0 && GameSettings.THROTTLE_CUTOFF.GetKeyDown())
             {
                 // Return to realtime
                 TimeWarp.SetRate(0, true);
@@ -984,7 +993,11 @@ namespace FNPlugin.Propulsion
                     ShutDown(Localizer.Format("#LOC_KSPIE_DeadalusEngineController_Shutdownreason2"));//"Engines throttled down as they presently pose a radiation hazard"
             }
 
-            KillKerbalsWithRadiation(throttle);
+            // fork: the player's own limit of fuel or speed holds at ×1 too (upstream: on rails only)
+            var atPlayersLimit = lightSpeedRatio >= speedLimit || _percentageFuelRemaining1 <= 100 - fuelLimit && _percentageFuelRemaining1 > 0.01;
+            var heldByPlayer = throttle > 0 && !vessel.packed && atPlayersLimit;
+
+            KillKerbalsWithRadiation(heldByPlayer ? 0 : throttle);
 
             if (!vessel.packed && !_warpToReal)
                 storedThrottle = vessel.ctrlState.mainThrottle;
@@ -994,9 +1007,9 @@ namespace FNPlugin.Propulsion
 
             UpdateAtmosphericCurve(maxEffectiveIsp);
 
-            if (throttle > 0 && !vessel.packed)
+            if (throttle > 0 && !vessel.packed && !heldByPlayer)
             {
-                TimeWarp.GThreshold = GThreshold;
+                WarpAcceleration.Allow(vessel, GThreshold);
 
                 var thrustRatio = Math.Max(_curEngineT.thrustPercentage * 0.01, 0.01);
                 var scaledThrottle = Math.Pow(thrustRatio * throttle, ispThrottleExponent);
@@ -1048,8 +1061,8 @@ namespace FNPlugin.Propulsion
                 fusionRatio = CheatOptions.InfiniteElectricity
                     ? 1
                     : maximizeThrust
-                        ? ProcessPowerAndWasteHeat(1)
-                        : ProcessPowerAndWasteHeat(storedThrottle);
+                        ? ProcessPowerAndWasteHeat(ThrustLimiter)
+                        : ProcessPowerAndWasteHeat(storedThrottle * ThrustLimiter);
 
                 _curEngineT.enabled = fusionRatio > 0.01;
 
@@ -1109,7 +1122,6 @@ namespace FNPlugin.Propulsion
                 // an engine that does not push keeps the heading and does not stop the warp for it (as in ModuleEnginesWarp); ignited with
                 // the throttle open, it says that it does not push — unless the player's own limit of speed or fuel stopped it
                 ratioHeadingVersusRequest = vessel.PersistHeading(_vesselChangedSioCountdown > 0, canDropOutOfTimeWarp: false);
-                var atPlayersLimit = lightSpeedRatio >= speedLimit || _percentageFuelRemaining1 <= 100 - fuelLimit && _percentageFuelRemaining1 > 0.01;
                 if (vessel.packed && !atPlayersLimit)
                     RailsBurn.NoThrust(vessel, part, _curEngineT, ref _idleRailsSteps);
 
@@ -1118,7 +1130,7 @@ namespace FNPlugin.Propulsion
 
                 powerUsage = "0.00" + Localizer.Format("#LOC_KSPIE_Reactor_megawattUnit") + " / " + EffectiveMaxPowerRequirement.ToString("F2") + Localizer.Format("#LOC_KSPIE_Reactor_megawattUnit");
 
-                if (!(_percentageFuelRemaining1 > (100 - fuelLimit) || lightSpeedRatio > speedLimit))
+                if (!heldByPlayer && !(_percentageFuelRemaining1 > (100 - fuelLimit) || lightSpeedRatio > speedLimit))
                 {
                     _warpToReal = false;
                     vessel.ctrlState.mainThrottle = 0;
@@ -1131,6 +1143,14 @@ namespace FNPlugin.Propulsion
                 _calculatedFuelflow = effectiveMaxThrustInKiloNewton / maxEffectiveIsp / PhysicsGlobals.GravitationalAcceleration;
 
                 maxEffectiveFlow = _calculatedFuelflow * throttle;
+
+                if (heldByPlayer)
+                {
+                    // the stock engine pushes by its flow while the throttle is open: none
+                    _calculatedFuelflow = 0;
+                    maxEffectiveThrust = 0;
+                    maxEffectiveFlow = 0;
+                }
 
                 massFlowRateKgPerSecond = 0;
                 fusionRatio = 0;
@@ -1160,6 +1180,9 @@ namespace FNPlugin.Propulsion
             _curEngineT.atmosphereCurve = newAtmosphereCurve;
         }
 
+        /// <summary>Fork: the player's thrust limiter, on rails too (the throttle kept for them is the lever's; at ×1 the stock engine's has it in).</summary>
+        private float ThrustLimiter => Mathf.Clamp01(_curEngineT.thrustPercentage * 0.01f);
+
         private void PersistentThrust(double fixedDeltaTime, double modifiedUniversalTime, Vector3d thrustVector, double vesselMass)
         {
             // stops the warp with a message from the first steps on rails too (see ModuleEnginesWarp.OnFixedUpdate)
@@ -1170,7 +1193,7 @@ namespace FNPlugin.Propulsion
                 return;
             }
 
-            var timeDilationMaximumThrust = timeDilation * timeDilation * MaximumThrust * (maximizeThrust ? 1 : storedThrottle);
+            var timeDilationMaximumThrust = timeDilation * timeDilation * MaximumThrust * (maximizeThrust ? 1 : storedThrottle) * ThrustLimiter;
 
             var deltaVv = PluginHelper.CalculateDeltaVv(thrustVector, vesselMass, fixedDeltaTime, timeDilationMaximumThrust * fusionRatio, timeDilation * _engineIsp, out demandMass);
 

@@ -57,8 +57,6 @@ namespace FNPlugin.Background
         public const string TimeKey = "bgTimeKey";
         /// <summary>Refinery: productionMult × baseProduction (TweakScale applied).</summary>
         public const string ProductionModifier = "bgProductionModifier";
-        /// <summary>Refinery: resources its part could not reach through crossfeed when saved, "A;B".</summary>
-        public const string Unreachable = "bgUnreachable";
         /// <summary>Transmitter: beam generator efficiency before wear (0..1), the generator's part and module, its wear parameters.</summary>
         public const string BeamEfficiency = "bgBeamEfficiency";
         public const string GeneratorPart = "bgGeneratorPart";
@@ -319,8 +317,7 @@ namespace FNPlugin.Background
                     Node = node,
                     TimeKey = "lastActiveTime",
                     BilledOnly = LoadedOnly.Contains(type.Name),
-                    _resources = new LedgerRefineryResources(vessel,
-                        (node.GetValue(Unreachable) ?? "").Split(new[] { ';' }, StringSplitOptions.RemoveEmptyEntries)),
+                    _resources = new LedgerRefineryResources(vessel),
                     _powerScale = Math.Max(0, powerScale),
                     _productionModifier = Math.Max(0, productionModifier),
                     _overflow = GetBool(node, "lastOverflowSettings")
@@ -351,8 +348,7 @@ namespace FNPlugin.Background
                 _receivedRatio = _fullMW > 0 ? receivedMW / _fullMW : 0;
                 _resources.Ledger = ledger;
                 _stepOutput.Clear();
-                // some activities read their stock only here (the Haber process: available hydrogen and nitrogen, room
-                // for ammonia); on a loaded vessel the refinery window calls it every frame
+                // some activities read their stock only here; on a loaded vessel the refinery window calls it every frame
                 _activity.HasActivityRequirements();
                 var rates = new RefineryRates(_receivedRatio, _productionModifier);
                 _activity.UpdateFrame(rates.RateMultiplier, rates.PowerFraction, rates.ProductionModifier, _overflow, step.Elapsed);
@@ -473,9 +469,11 @@ namespace FNPlugin.Background
 
             public override void Prepare(StepContext step)
             {
-                // a module with nothing to work on asks for no power (the metallic hydrogen factory checks its input first)
+                // a module with nothing to work on or with nowhere to put what it makes asks for no power; with room for a part
+                // of the step it works for that part
                 var starved = _inputs.Any(input => step.Ledger.Amount(input.Key) <= 0);
-                Demand.DemandMW = starved ? 0 : _demandMW;
+                var room = starved ? 0 : RecipeStep.RoomShare(step.Ledger, _outputs, step.Elapsed);
+                Demand.DemandMW = room > 0 ? _demandMW * Math.Max(room, _minimumShare) : 0;
             }
 
             public override void Run(StepContext step, ResourceLedger ledger, double receivedMW)
@@ -585,12 +583,10 @@ namespace FNPlugin.Background
                 // the beam KSPIE's receivers read from an unloaded transmitter (VesselMicrowavePersistence: solar_power
                 // scaled by the sun, + nuclear_power). As FixedUpdate: the saved solar_power (the solar cells' power
                 // through the beam, which KSPIE beams even without megajoules from them under Kerbalism) stays, and
-                // nuclear_power is the beam of the power received less it. A broken beam generator beams nothing.
+                // nuclear_power is the beam of the power received (the panels' part was left out of the saved demand). A broken
+                // beam generator beams nothing.
                 if (_working)
-                {
-                    TryGet(Node, "solar_power", out var solar);
-                    Node.SetValue("nuclear_power", BackgroundSnapshot.Number(Math.Max(0, BeamRules.BeamKilowatts(_receivedMW, _efficiency) - Math.Max(0, solar))), true);
-                }
+                    Node.SetValue("nuclear_power", BackgroundSnapshot.Number(BeamRules.BeamKilowatts(_receivedMW, _efficiency)), true);
                 else
                 {
                     Node.SetValue("nuclear_power", "0", true);

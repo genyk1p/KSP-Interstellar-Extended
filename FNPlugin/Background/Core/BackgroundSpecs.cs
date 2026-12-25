@@ -14,12 +14,26 @@ namespace FNPlugin.Background.Core
     {
         public string Resource;
         public double UnitsPerMJ;
+        /// <summary>
+        /// Taken from (put into) the reactor's own tank only, whatever its flow switch says (KSPIE: consumeGlobal, produceGlobal =
+        /// false); false — the vessel's stock.
+        /// </summary>
+        public bool Own;
 
-        public ResourcePerMJ(string resource, double unitsPerMJ)
+        public ResourcePerMJ(string resource, double unitsPerMJ, bool own = false)
         {
             Resource = resource;
             UnitsPerMJ = unitsPerMJ;
+            Own = own;
         }
+    }
+
+    /// <summary>One of the fuels a reactor's fuel mode can burn (ReactorFuelMode: gas or liquid deuterium, …), in the mode's order.</summary>
+    public sealed class FuelVariant
+    {
+        public string Name;
+        public readonly List<ResourcePerMJ> Fuels = new List<ResourcePerMJ>();
+        public readonly List<ResourcePerMJ> Products = new List<ResourcePerMJ>();
     }
 
     /// <summary>
@@ -79,8 +93,13 @@ namespace FNPlugin.Background.Core
         public double MinimumThrottle;
         /// <summary>Charged particle power also becomes waste heat in the reactor (chargedPowerProducesWasteheat).</summary>
         public bool ChargedProducesWasteHeat;
-        /// <summary>Fill fraction of the vessel waste heat bar at which the reactor starts to throttle (overheatThreshHold).</summary>
+        /// <summary>
+        /// Fill fraction of the vessel waste heat bar at which the reactor starts to throttle (overheatThreshHold). Above it the
+        /// reactor's power is OverheatFactor of its full one — this reactor's only: the others on the vessel have their own.
+        /// </summary>
         public double OverheatFill = 0.95;
+        /// <summary>InterstellarReactor.overheatMultiplier, overheatExponent, minOverheatModifier (its own defaults).</summary>
+        public double OverheatMultiplier = 10, OverheatExponent = 2, MinimumOverheat = 0.01;
         /// <summary>
         /// The source throttles itself at OverheatFill (reactors). False for a thermal beamed power receiver's
         /// pseudo-reactor: BeamedPowerReceiver cuts only non-thermal receivers for heat (at a 95 % bar), a thermal one
@@ -99,8 +118,28 @@ namespace FNPlugin.Background.Core
         public readonly List<ResourcePerMJ> BreedingOutputs = new List<ResourcePerMJ>();
         /// <summary>A fusion reactor's plasma upkeep; null — none (fission and the rest).</summary>
         public PlasmaUpkeep Upkeep;
+        /// <summary>
+        /// The most the reactor can run at in this step, as a share of its full power averaged over the step: less than 1 when
+        /// its fuel lasts for a part of the step, 0 — it has none, it stands (PlantFuel).
+        /// </summary>
+        public double PowerCap = 1;
+        /// <summary>Share of the step it has fuel for: a fusion reactor's plasma takes its upkeep only then.</summary>
+        public double FuelShare = 1;
 
         public double TotalMW => ThermalMW + ChargedMW;
+
+        /// <summary>
+        /// The share of its full power the reactor makes with the waste heat bar at <paramref name="fill"/>, as
+        /// InterstellarReactor.OnFixedUpdate: 1 − ((fill − OverheatFill) × OverheatMultiplier)^OverheatExponent, not less than
+        /// MinimumOverheat. 1 for a source that does not throttle on heat.
+        /// </summary>
+        public double OverheatFactor(double fill)
+        {
+            if (!ThrottlesOnOverheat || !(fill > OverheatFill)) return 1;
+            var scaled = Math.Pow((fill - OverheatFill) * Math.Max(0, OverheatMultiplier), OverheatExponent > 0 ? OverheatExponent : 1);
+            if (double.IsNaN(scaled)) return 1;
+            return Math.Min(1, Math.Max(1 - scaled, Math.Max(0, MinimumOverheat)));
+        }
     }
 
     public enum GeneratorMode
@@ -194,6 +233,11 @@ namespace FNPlugin.Background.Core
         /// CapacityMW less the plasma upkeep (ReactorUpkeepMW). 0 when the plant is stopped or has no radiators or generators.
         /// </summary>
         public double CapacityMW;
+        /// <summary>
+        /// Electric power the generators make at this operating point besides <see cref="ElectricMW"/>, MW: the reactors'
+        /// minimum power is converted whether it is asked for or not (FNGenerator.OnPostResourceSuppliable). Nobody pays for it.
+        /// </summary>
+        public double SpareElectricMW;
         /// <summary>Fill fraction of the waste heat bar at equilibrium.</summary>
         public double WasteHeatFill;
         /// <summary>
@@ -203,8 +247,8 @@ namespace FNPlugin.Background.Core
         public double WasteHeatMW;
         /// <summary>
         /// Less than requested is delivered because of the radiators. Reactors: they cannot shed more heat, the plant
-        /// runs at the overheat threshold (in the game the reactor's overheat modifier throttles it there, down to
-        /// 75 %). Thermal receivers only (capped bar): the bar is full and the generators' capacity at its temperature
+        /// runs at the fullest bar the model lets it hold (SteadyStateSolver.MaximumFill), or a reactor that throttles from a
+        /// colder bar on (the gas core reactor, from 20 %) has settled below its full power. Thermal receivers only (capped bar): the bar is full and the generators' capacity at its temperature
         /// is below the request, or the radiators are so hot that the generators' efficiency fell to 0.
         /// </summary>
         public bool HeatLimited;

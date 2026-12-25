@@ -567,11 +567,18 @@ namespace FNPlugin.Storage
             {
                 storedAmount = antimatterResource.amount;
             }
-            else if (vessel.missionTime < 1 && storedAmount > 0 && antimatterResource.amount == 0)
+            else if (vessel.situation == Vessel.Situations.PRELAUNCH)
             {
-                antimatterResource.amount = storedAmount;
-                storedAmount = 0;
+                if (storedAmount > 0 && antimatterResource.amount == 0)
+                {
+                    antimatterResource.amount = storedAmount;
+                    storedAmount = 0;
+                }
             }
+            else
+                // fork: on the launch pad only (upstream: in the first second of any flight — an undocking or a dropped stage starts the
+                // flight time anew, and an empty tank filled itself)
+                storedAmount = 0;
 
             capacityStr = PluginHelper.FormatMassStr(antimatterResource.amount * antimatterDensity);
             maxAmountStr = PluginHelper.FormatMassStr(antimatterResource.maxAmount * antimatterDensity);

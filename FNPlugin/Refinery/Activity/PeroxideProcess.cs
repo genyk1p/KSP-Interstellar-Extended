@@ -237,8 +237,8 @@ namespace FNPlugin.Refinery.Activity
         {
             if (!_resources.GetConnectedResources(ResourceSettings.Config.HydrogenPeroxide).Any(rs => rs.amount > 0))
                 ScreenMessages.PostScreenMessage(Localizer.Format("#LOC_KSPIE_PeroxideProcess_Postmsg1", ResourceSettings.Config.HydrogenPeroxide), 3.0f, ScreenMessageStyle.UPPER_CENTER);//"Missing " +  + " (Hydrogen Peroxide)"
-            if (!_resources.GetConnectedResources(ResourceSettings.Config.AmmoniaLqd).Any(rs => rs.amount > 0))
-                ScreenMessages.PostScreenMessage(Localizer.Format("#LOC_KSPIE_PeroxideProcess_Postmsg2", ResourceSettings.Config.AmmoniaLqd), 3.0f, ScreenMessageStyle.UPPER_CENTER);//"Missing " +
+            if (!_resources.GetConnectedResources(ResourceSettings.Config.AmmoniaGas).Any(rs => rs.amount > 0))
+                ScreenMessages.PostScreenMessage(Localizer.Format("#LOC_KSPIE_PeroxideProcess_Postmsg2", ResourceSettings.Config.AmmoniaGas), 3.0f, ScreenMessageStyle.UPPER_CENTER);//"Missing " +
         }
     }
 }

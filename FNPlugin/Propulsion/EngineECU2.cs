@@ -424,6 +424,10 @@ namespace FNPlugin.Propulsion
             propellantNode.AddValue("name", akName);
             propellantNode.AddValue("ratio", akRatio);
             propellantNode.AddValue("DrawGauge", true);
+            // fork: the configuration's ignoreForIsp was read by nothing: the air taken in was a part of the mass the specific impulse counts, and
+            // the engine burned up to 70 times less fuel than its impulse allows
+            if (CurrentActiveConfiguration.ignoreForIsp.Split(',').Any(m => m.Trim() == akName))
+                propellantNode.AddValue("ignoreForIsp", true);
 
             return propellantNode;
         }

@@ -8,6 +8,7 @@ namespace FNPlugin.Beamedpower
         public bool isMirror { get; set; }
         public int count { get; set; }
         public double apertureSum { get; set; }
+        public double diameterSum { get; set; }
         public double wavelength { get; set; }
         public double minWavelength { get; set; }
         public double maxWavelength { get; set; }

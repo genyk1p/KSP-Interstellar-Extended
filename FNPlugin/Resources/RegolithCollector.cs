@@ -269,7 +269,7 @@ namespace FNPlugin.Resources
             CollectRegolith(TimeWarp.fixedDeltaTime, false);
 
             // store current time in case vessel is unloaded
-            dLastActiveTime = (float)Planetarium.GetUniversalTime();
+            dLastActiveTime = Planetarium.GetUniversalTime();
 
             // store current solar wind concentration in case vessel is unloaded
             //dLastRegolithConcentration = CalculateRegolithConcentration(FlightGlobals.currentMainBody.position, localStar.transform.position, vessel.altitude);
@@ -356,7 +356,8 @@ namespace FNPlugin.Resources
         // calculates regolith concentration - right now just based on the distance of the planet from the sun, so planets will have uniform distribution. We might add latitude as a factor etc.
         private static double CalculateRegolithConcentration(Vector3d planetPosition, Vector3d sunPosition, double altitude)
         {
-            double dAvgMunDistance = GameConstants.kerbin_sun_distance; // if my reasoning is correct, this is not only the average distance of Kerbin, but also for the Mun. Maybe this is obvious to everyone else or wrong, but I'm tired, so there.
+            // fork: the home planet's own distance (upstream took the stock Kerbin's: 2.76 times less regolith everywhere in JNSQ)
+            double dAvgMunDistance = KopernicusHelper.AstronomicalUnit; // if my reasoning is correct, this is not only the average distance of Kerbin, but also for the Mun. Maybe this is obvious to everyone else or wrong, but I'm tired, so there.
 
              /* I decided to incorporate an altitude modifier. According to https://curator.jsc.nasa.gov/lunar/letss/regolith.pdf, most regolith on Moon is deposited in
              * higher altitudes. This is great from a gameplay perspective, because it makes an incentive for players to collect regolith in more difficult circumstances
@@ -444,7 +445,8 @@ namespace FNPlugin.Resources
 
             if (CheatOptions.IgnoreMaxTemperature) return;
 
-            dTotalWasteHeatProduction = dPowerRequirementsMW * wasteHeatModifier; // calculate amount of heat to be produced
+            // fork: of the power received (upstream: of the power asked for — 2.5 MW of heat without any electricity)
+            dTotalWasteHeatProduction = dLastPowerPercentage * dPowerRequirementsMW * wasteHeatModifier; // calculate amount of heat to be produced
             SupplyFnResourcePerSecond(dTotalWasteHeatProduction, ResourceSettings.Config.WasteHeatInMegawatt); // push the heat onto them
         }
     }

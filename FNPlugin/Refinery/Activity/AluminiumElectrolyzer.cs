@@ -1,4 +1,5 @@
-﻿using System.Linq;
+﻿using System;
+using System.Linq;
 using FNPlugin.Constants;
 using FNPlugin.Extensions;
 using FNPlugin.Resources;
@@ -66,9 +67,19 @@ namespace FNPlugin.Refinery.Activity
             _current_power = powerFraction * _effectivePowerRequirements;
 
             _current_rate = CurrentPower / EnergyPerTon;
-            _aluminaConsumptionRate = _resources.RequestResource(_aluminaResourceName, _current_rate * fixedDeltaTime / _aluminaDensity, ResourceFlowMode.ALL_VESSEL) / fixedDeltaTime * _aluminaDensity;
-            _aluminiumProductionRate = _resources.RequestResource(_aluminiumResourceName, -AluminiumMassByFraction * _aluminaConsumptionRate * fixedDeltaTime / _aluminiumDensity, ResourceFlowMode.ALL_VESSEL) * _aluminiumDensity / fixedDeltaTime;
-            _oxygenProductionRate = _resources.RequestResource(_oxygenResourceName, -OxygenMassByFraction * _aluminaConsumptionRate * fixedDeltaTime / _oxygenDensity, ResourceFlowMode.ALL_VESSEL) * _oxygenDensity / fixedDeltaTime;
+            var alumina = _current_rate * fixedDeltaTime;
+            var roomAluminium = _resources.GetResourceSpareCapacity(_aluminiumResourceName) * _aluminiumDensity;
+            var roomOxygen = _resources.GetResourceSpareCapacity(_oxygenResourceName) * _oxygenDensity;
+            var share = Share(_resources.GetResourceAvailable(_aluminaResourceName) * _aluminaDensity, alumina);
+            // without «overflow» both products must fit; with it the process runs while either does
+            if (!allowOverflow)
+                share = Math.Min(share, Math.Min(Share(roomAluminium, alumina * AluminiumMassByFraction), Share(roomOxygen, alumina * OxygenMassByFraction)));
+            else if (roomAluminium <= 0 && roomOxygen <= 0)
+                share = 0;
+
+            _aluminaConsumptionRate = share <= 0 || alumina <= 0 ? 0 : _resources.RequestResource(_aluminaResourceName, share * alumina / _aluminaDensity) / fixedDeltaTime * _aluminaDensity;
+            _aluminiumProductionRate = -_resources.RequestResource(_aluminiumResourceName, -AluminiumMassByFraction * _aluminaConsumptionRate * fixedDeltaTime / _aluminiumDensity) * _aluminiumDensity / fixedDeltaTime;
+            _oxygenProductionRate = -_resources.RequestResource(_oxygenResourceName, -OxygenMassByFraction * _aluminaConsumptionRate * fixedDeltaTime / _oxygenDensity) * _oxygenDensity / fixedDeltaTime;
             UpdateStatusMessage();
         }
 
@@ -98,7 +109,7 @@ namespace FNPlugin.Refinery.Activity
         {
             if (_aluminiumProductionRate > 0 && _oxygenProductionRate > 0)
                 _status = Localizer.Format("#LOC_KSPIE_AluminiumElectrolyser_statumsg1");//"Electrolysing"
-            else if (_aluminaConsumptionRate > 0)
+            else if (_aluminiumProductionRate > 0)
                 _status = Localizer.Format("#LOC_KSPIE_AluminiumElectrolyser_statumsg2");//"Electrolysing: Insufficient Oxygen Storage"
             else if (_oxygenProductionRate > 0)
                 _status = Localizer.Format("#LOC_KSPIE_AluminiumElectrolyser_statumsg3");//"Electrolysing: Insufficient Aluminium Storage"

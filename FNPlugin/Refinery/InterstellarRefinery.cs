@@ -90,20 +90,6 @@ namespace FNPlugin.Refinery
             node.SetValue(Background.BackgroundConsumers.PowerScale, Background.BackgroundSnapshot.Number(powerReqMult * baseProduction), true);
             node.SetValue(Background.BackgroundConsumers.ProductionModifier, Background.BackgroundSnapshot.Number(productionMult * baseProduction), true);
             node.SetValue(Background.BackgroundConsumers.Priority, (powerSupply?.PowerPriority ?? 4).ToString(System.Globalization.CultureInfo.InvariantCulture), true);
-
-            // resources of the vessel this part cannot reach through crossfeed: the activities' crossfeed-bound
-            // requests (LqdWater: STACK_PRIORITY_SEARCH) get nothing of them here, so neither in the background
-            var unreachable = new List<string>();
-            var seen = new HashSet<int>();
-            foreach (var vesselPart in vessel.parts)
-                foreach (var resource in vesselPart.Resources)
-                {
-                    if (resource.info == null || !seen.Add(resource.info.id)) continue;
-                    part.GetConnectedResourceTotals(resource.info.id, ResourceFlowMode.STACK_PRIORITY_SEARCH, out _, out var reachable);
-                    if (reachable <= 0)
-                        unreachable.Add(resource.resourceName);
-                }
-            node.SetValue(Background.BackgroundConsumers.Unreachable, string.Join(";", unreachable), true);
         }
 
         public override void OnLoad(ConfigNode node)
@@ -203,7 +189,8 @@ namespace FNPlugin.Refinery
 
                 Debug.Log("[KSPI]: ISRU Refinery initializing " + lastActivityName + " for which hasRequirement: " + hasRequirement);
 
-                var timeDifference = (Planetarium.GetUniversalTime() - lastActiveTime);
+                // 0: it has not worked yet (a new part, or a ship out of Homestead's store: its craft has no time of the last work)
+                var timeDifference = lastActiveTime > 0 ? Planetarium.GetUniversalTime() - lastActiveTime : 0;
                 // a process that takes gas from outside worked while the vessel was away only where it may (AirCollecting.RunsAway); the background step
                 // billed its power by the same answer
                 // «is», not «== null»: most processes are made by «new», without a part, and for such ones Unity's == says «null»
@@ -217,13 +204,16 @@ namespace FNPlugin.Refinery
                     ScreenMessages.PostScreenMessage(message, 20, ScreenMessageStyle.LOWER_CENTER);
                 }
 
+                // no time has passed: some processes divide by it, and the tanks got «not a number»
+                if (!(timeDifference > 0)) return;
+
                 var rates = new RefineryRates(lastPowerRatio, productionMult * baseProduction);
                 if (takesAir)
                 {
                     if (worked)
                         ((AtmosphereProcessor) currentActivity).ExtractAir(rates.RateMultiplier, rates.PowerFraction, rates.ProductionModifier, lastOverflowSettings, timeDifference, true);
                 }
-                else if (lastActivityName == "Seawater Extraction")
+                else if (currentActivity is OceanProcessor)
                     ((OceanProcessor) currentActivity).ExtractSeawater(rates.RateMultiplier,
                         rates.PowerFraction, rates.ProductionModifier, lastOverflowSettings, timeDifference, true);
                 else
@@ -339,8 +329,9 @@ namespace FNPlugin.Refinery
         {
             if (refinery_is_enabled)
             {
+                var running = currentActivity;
                 DeactivateRefinery();
-                return;
+                if (running == activity) return;   // "Start" of another process stops this one and starts that
             }
 
             ActivateRefinery(activity);

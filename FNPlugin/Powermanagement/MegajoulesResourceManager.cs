@@ -22,6 +22,9 @@ namespace FNPlugin.Powermanagement
 
         public double MjConverted => _mjConverted;
 
+        /// <summary>MW turned into ElectricCharge in the last whole step.</summary>
+        public double LastMjConverted => _lastMjConverted;
+
         protected override double AuxiliaryResourceDemand => _lastMjConverted;
 
         public override double CurrentSurplus => Math.Max(0.0, base.CurrentSurplus - _lastMjConverted);

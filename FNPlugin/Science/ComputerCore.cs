@@ -154,7 +154,8 @@ namespace FNPlugin.Science
             else
                 computercoreType = originalName;
 
-            if (IsEnabled)
+            // 0: it has not worked yet
+            if (IsEnabled && last_active_time > 0)
             {
                 var timeDifference = Planetarium.GetUniversalTime() - last_active_time;
                 var altitudeMultiplier = vessel.altitude / vessel.mainBody.Radius;

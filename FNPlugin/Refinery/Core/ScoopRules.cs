@@ -140,6 +140,9 @@ namespace FNPlugin.Refinery.Core
                 orbit.Eccentricity = 0;
                 return ForceKN(density(altitude), orbit.Speed(0), area);
             }
+            // right above the edge of the air: at the edge itself the density is counted as inside it, by the pressure, and for a thin air it is
+            // tens of times less than a metre higher
+            low += 1;
             if (!(At(low) >= forceKN) || !(At(high) <= forceKN)) return double.NaN;
             for (var i = 0; i < 60; i++)
             {

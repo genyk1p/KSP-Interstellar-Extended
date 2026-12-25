@@ -54,7 +54,8 @@ namespace FNPlugin.Resources
 
             Fields[nameof(isActive)].guiName = Localizer.Format(activateTitle);
 
-            if (!isActive)
+            // 0: it has not worked yet (a new part, or a ship out of Homestead's store: its craft has no time of the last work)
+            if (!isActive || lastActiveTime <= 0)
                 return;
 
             var deltaTime = Planetarium.GetUniversalTime() - lastActiveTime;
@@ -138,6 +139,13 @@ namespace FNPlugin.Resources
                 Math.Max(0, Math.Min(1, 1 - efficiency)), 0, false, inputs, outputs, nameof(lastActiveTime), powerPercentage * 0.01);
         }
 
+        /// <summary>Fork: MW the factory takes at most at its slider, and the heat of it, for the editor's heat window.</summary>
+        internal void EditorHeat(out double powerMW, out double heatMW)
+        {
+            powerMW = powerPercentage * 0.01 * powerCapacity * powerRequirementMultiplier;
+            heatMW = powerMW * Math.Max(0, Math.Min(1, 1 - efficiency));
+        }
+
         public void FixedUpdate()
         {
             if (HighLogic.LoadedSceneIsFlight)
@@ -149,10 +157,14 @@ namespace FNPlugin.Resources
             if (_loopingAnimation != null && !_loopingAnimation.IsMoving())
                 _loopingAnimation.Toggle();
 
-            // first check available hydrogen
+            // first check available hydrogen, and the room for what it is made into
             part.GetConnectedResourceTotals(_liquidHydrogenDefinition.id, out double amount, out double maxAmount);
-            if (amount <= 0)
+            if (amount <= 0 || RoomFor(_metallicHydrogenDefinition, ResourceFlowMode.STAGE_PRIORITY_FLOW) <= 0)
+            {
+                megajoulesPerSecond = 0;
+                productionRate = 0;
                 return;
+            }
 
             var availablePower = GetAvailableStableSupply(ResourceSettings.Config.ElectricPowerInMegawatt);
             var resourceBarRatio = GetResourceBarRatio(ResourceSettings.Config.ElectricPowerInMegawatt);
@@ -178,6 +190,10 @@ namespace FNPlugin.Resources
             var unitsInTon = effectivePowerMegajoulesPerSecond / 1000 / 216 / powerRequirementMultiplier;
 
             var inputResourceInLiter = unitsInTon / _liquidHydrogenDefinition.density * fixedDeltaTime;
+
+            // fork: only as much hydrogen as its metal has room for (upstream took all of it, the rest was lost)
+            var room = RoomFor(_metallicHydrogenDefinition, ResourceFlowMode.STAGE_PRIORITY_FLOW);
+            inputResourceInLiter = Math.Min(inputResourceInLiter, room * _metallicHydrogenDefinition.density / _liquidHydrogenDefinition.density);
 
             var consumedResourceInLiters = part.RequestResource(_liquidHydrogenDefinition.id, inputResourceInLiter, ResourceFlowMode.STAGE_PRIORITY_FLOW);
 

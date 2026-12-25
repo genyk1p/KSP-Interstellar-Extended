@@ -81,12 +81,25 @@ namespace Background.Tests
         }
 
         [Test]
-        public void RecipeOutputBeyondTheRoomIsLost()
+        public void RecipeTakesOnlyWhatItHasRoomFor()
         {
             var ledger = Ledger(("LqdHydrogen", 300, 1000), ("MtlHydrogen", 990, 1000));
             RecipeStep.Run(ledger, Rates(("LqdHydrogen", 10)), Rates(("MtlHydrogen", 1)), 0.5, 0, 100);
-            Assert.That(Change(ledger, "LqdHydrogen"), Is.EqualTo(-300).Within(1e-9), "the input is used as by the loaded factory");
+            Assert.That(Change(ledger, "LqdHydrogen"), Is.EqualTo(-100).Within(1e-9), "for the 10 units there is room for");
             Assert.That(Change(ledger, "MtlHydrogen"), Is.EqualTo(10).Within(1e-9));
+
+            var full = Ledger(("LqdHydrogen", 300, 1000), ("MtlHydrogen", 1000, 1000));
+            Assert.That(RecipeStep.Run(full, Rates(("LqdHydrogen", 10)), Rates(("MtlHydrogen", 1)), 0.5, 0, 100), Is.EqualTo(0));
+            Assert.That(full.Changes.All(c => c.Value == 0), Is.True, "nowhere to put it: nothing is taken");
+        }
+
+        [Test]
+        public void TheRoomCountsByTheOutputThatFitsBest()
+        {
+            var ledger = Ledger(("Ore", 1000, 1000), ("Water", 940, 1000), ("Regolith", 0, 0));
+            Assert.That(RecipeStep.RoomShare(ledger, Rates(("Ore", 1), ("Water", 1), ("Regolith", 1)), 100), Is.EqualTo(0.6).Within(1e-12), "a drill works while anything fits");
+            Assert.That(RecipeStep.RoomShare(ledger, Rates(("Ore", 1)), 100), Is.EqualTo(0));
+            Assert.That(RecipeStep.RoomShare(ledger, null, 100), Is.EqualTo(1), "no outputs: nothing to have room for");
         }
 
         [Test]

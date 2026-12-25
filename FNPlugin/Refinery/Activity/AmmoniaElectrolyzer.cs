@@ -1,4 +1,5 @@
-﻿using System.Linq;
+﻿using System;
+using System.Linq;
 using FNPlugin.Constants;
 using FNPlugin.Extensions;
 using FNPlugin.Resources;
@@ -65,8 +66,15 @@ namespace FNPlugin.Refinery.Activity
             var maxNitrogenMassRate = (_currentMassRate * (1 - GameConstants.ammoniaHydrogenFractionByMass)) * fixedDeltaTime / _nitrogenDensity;
             var maxHydrogenMassRate = (_currentMassRate * GameConstants.ammoniaHydrogenFractionByMass) * fixedDeltaTime / _hydrogenDensity;
 
-            // prevent overflow
-            if (spareCapacityNitrogen <= maxNitrogenMassRate || spareCapacityHydrogen <= maxHydrogenMassRate)
+            // as much of the step as there is ammonia and, without «overflow», room for (upstream: all of the step or nothing — at a high warp
+            // the power went and nothing was made)
+            var share = Share(_resources.GetResourceAvailable(_ammoniaResourceName) * _ammoniaDensity, _currentMassRate * fixedDeltaTime);
+            if (!allowOverflow)
+                share = Math.Min(share, Math.Min(Share(spareCapacityNitrogen, maxNitrogenMassRate), Share(spareCapacityHydrogen, maxHydrogenMassRate)));
+            else if (spareCapacityNitrogen <= 0 && spareCapacityHydrogen <= 0)
+                share = 0;
+
+            if (share <= 0 || _currentMassRate <= 0)
             {
                 _ammoniaConsumptionMassRate = 0;
                 _hydrogenProductionMassRate = 0;
@@ -74,7 +82,7 @@ namespace FNPlugin.Refinery.Activity
             }
             else
             {
-                _ammoniaConsumptionMassRate = _resources.RequestResource(_ammoniaResourceName, _currentMassRate * fixedDeltaTime / _ammoniaDensity, ResourceFlowMode.ALL_VESSEL) / fixedDeltaTime * _ammoniaDensity;
+                _ammoniaConsumptionMassRate = _resources.RequestResource(_ammoniaResourceName, share * _currentMassRate * fixedDeltaTime / _ammoniaDensity, ResourceFlowMode.ALL_VESSEL) / fixedDeltaTime * _ammoniaDensity;
                 var hydrogenMassRate = _ammoniaConsumptionMassRate * GameConstants.ammoniaHydrogenFractionByMass;
                 var nitrogenMassRate = _ammoniaConsumptionMassRate * (1 - GameConstants.ammoniaHydrogenFractionByMass);
 

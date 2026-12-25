@@ -38,6 +38,8 @@ namespace FNPlugin.Background
                 Debug.Log("[KSPI]: scoop: power of " + vessel.vesselName + ": " + line);
 
             _spec = reading.Spec;
+            var stock = snapshot.protoPartSnapshots.SelectMany(p => p.resources).GroupBy(r => r.resourceName).ToDictionary(g => g.Key, g => g.Sum(r => r.amount));
+            reading.BeginStep(stock, 1);
             BackgroundBeams.Prepare();
             foreach (var receiver in reading.Receivers)
             {
@@ -55,8 +57,7 @@ namespace FNPlugin.Background
             var step = new BackgroundConsumers.StepContext
             {
                 Vessel = vessel, Elapsed = 1, Now = Planetarium.GetUniversalTime(),
-                Ledger = new ResourceLedger(snapshot.protoPartSnapshots.SelectMany(p => p.resources).GroupBy(r => r.resourceName)
-                    .ToDictionary(g => g.Key, g => g.Sum(r => r.amount)), reading.Capacity)
+                Ledger = new ResourceLedger(stock, reading.Capacity)
             };
             foreach (var consumer in consumers.Consumers)
                 consumer.Prepare(step);

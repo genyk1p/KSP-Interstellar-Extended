@@ -119,6 +119,15 @@ namespace FNPlugin.Resources
                 return;
             }
 
+            // fork: nowhere to put it — no power taken; the time away is not carried over to when there is room
+            if (RoomFor(_antimatterDef, ResourceFlowMode.STACK_PRIORITY_SEARCH) <= 0)
+            {
+                _effectiveFlux = 0;
+                _offlineResource = 0;
+                last_active_time = Planetarium.GetUniversalTime();
+                return;
+            }
+
             double receivedPowerKW = ConsumeMegawatts(powerReqKW / GameConstants.ecPerMJ, true, false, true) * GameConstants.ecPerMJ;
             double powerRatio = powerReqKW > 0.0 ? receivedPowerKW / powerReqKW : 0.0;
 

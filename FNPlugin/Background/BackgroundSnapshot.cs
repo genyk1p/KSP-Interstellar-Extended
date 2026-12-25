@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.Linq;
 using System.Text;
 using FNPlugin.Background.Core;
 using UnityEngine;
@@ -47,10 +48,34 @@ namespace FNPlugin.Background
         public const string MinimumThrottle = "bgMinimumThrottle";
         public const string ChargedWasteHeat = "bgChargedWasteHeat";
         public const string OverheatFill = "bgOverheatFill";
+        public const string OverheatMultiplier = "bgOverheatMultiplier";
+        public const string OverheatExponent = "bgOverheatExponent";
+        public const string MinimumOverheat = "bgMinimumOverheat";
+        /// <summary>
+        /// The fuels of the reactor's mode, in its order: their number, then bgVariant0, bgVariant1, … = "name|fuels|products"
+        /// (VariantText): the step chooses among them as the loaded reactor does.
+        /// </summary>
+        public const string Variants = "bgVariants";
+        public const string Variant = "bgVariant";
+        // one fuel, saved before 2026-12-25 (the fuel burnt when the vessel was left); read, no longer written
         public const string Fuels = "bgFuels";
         public const string LocalFuels = "bgLocalFuels";
         public const string LocalProducts = "bgLocalProducts";
         public const string Products = "bgProducts";
+        /// <summary>
+        /// Resources of the reactor's own tanks that poison it, "A;B", and the exponent k: its thermal power is bgThermalMW ×
+        /// ((1 − their fill)²)^k (the molten salt reactors: InterstellarFissionMSRGC.MaximumThermalPower). With the resource
+        /// bgPoisonStop full the reactor stands.
+        /// </summary>
+        public const string Poisons = "bgPoisons";
+        public const string PoisonExponent = "bgPoisonExponent";
+        public const string PoisonStop = "bgPoisonStop";
+        /// <summary>
+        /// Lithium per MJ of total power for the Kerbalism process that breeds tritium in place of BreedTritium: the step writes its
+        /// rate into the part's control resource (BreederResource).
+        /// </summary>
+        public const string BreederPerMJ = "bgBreederPerMJ";
+        public const string BreederResource = "_Lithium6Breeder";
         public const string BreedingInputs = "bgBreedingInputs";
         public const string BreedingOutputs = "bgBreedingOutputs";
 
@@ -122,6 +147,15 @@ namespace FNPlugin.Background
             return sb.ToString();
         }
 
+        /// <summary>A fuel variant for the save: "name|fuels|products", a flow of the reactor's own tank (ResourcePerMJ.Own) with "!" before its name.</summary>
+        public static string VariantText(FuelVariant variant)
+        {
+            string List(IEnumerable<ResourcePerMJ> flows) => FlowList(flows.Select(f => new KeyValuePair<string, double>((f.Own ? OwnMark : "") + f.Resource, f.UnitsPerMJ)));
+            return variant.Name + "|" + List(variant.Fuels) + "|" + List(variant.Products);
+        }
+
+        private const string OwnMark = "!";
+
         // ---------------------------------------------------------------- writing (part modules, OnSave)
 
         /// <summary>The bg* values of a module node, kept from OnLoad so that a save before the module ran can rewrite them.</summary>
@@ -139,15 +173,26 @@ namespace FNPlugin.Background
         /// Writes the module's background values. Until the module has run in this flight (<paramref name="ready"/>),
         /// its fields may not be set up yet (a generator not yet attached to its reactor): the values loaded with the
         /// vessel are written back instead. An exception must not reach KSP: it would abort saving the whole vessel.
+        /// A reactor on a part that was never activated (<paramref name="neverRuns"/>: a nuclear engine not started yet, KSP does not
+        /// step its modules) makes nothing on a loaded vessel: it is written as off.
         /// </summary>
-        public static void Save(PartModule module, ConfigNode node, bool ready, ConfigNode loaded, Action<ConfigNode> write, ref bool errorLogged)
+        public static void Save(PartModule module, ConfigNode node, bool ready, ConfigNode loaded, Action<ConfigNode> write, ref bool errorLogged,
+            bool neverRuns = false)
         {
             try
             {
                 // no vessel yet: launching a craft saves its parts while the ship is built, before the vessel exists, and the
-                // writers read the vessel (the refinery's unreachable resources). Same as a module that has not run: keep
+                // writers read the vessel. Same as a module that has not run: keep
                 // what was loaded, else write nothing — the next save writes the values
                 var noVessel = module.vessel == null;
+                if (neverRuns && !ready && !noVessel)
+                {
+                    node.SetValue(Version, CurrentVersion, true);
+                    node.SetValue(ReactorMarker, "True", true);
+                    node.SetValue(Active, "False", true);
+                    node.SetValue(PowerUnknown, "False", true);
+                    return;
+                }
                 if ((!ready || noVessel) && loaded != null)
                 {
                     foreach (ConfigNode.Value value in loaded.values)
@@ -176,11 +221,13 @@ namespace FNPlugin.Background
         public sealed class VesselReading
         {
             public readonly VesselSpec Spec = new VesselSpec();
-            /// <summary>Per reactor in Spec.Reactors: its module node (catch-up time moved forward), its part, fuels kept inside it.</summary>
+            /// <summary>
+            /// Per reactor in Spec.Reactors: its module node (catch-up time moved forward; null — a thermal receiver), its part, and
+            /// what its step is made of (null — a thermal receiver).
+            /// </summary>
             public readonly List<ConfigNode> ReactorNodes = new List<ConfigNode>();
             public readonly List<ProtoPartSnapshot> ReactorParts = new List<ProtoPartSnapshot>();
-            public readonly List<List<string>> ReactorLocalFuels = new List<List<string>>();
-            public readonly List<List<string>> ReactorLocalProducts = new List<List<string>>();
+            public readonly List<ReactorStep> ReactorSteps = new List<ReactorStep>();
             /// <summary>
             /// Stock ModuleGenerator nodes on parts whose KSPIE generator the model runs. FNGenerator switches the part's
             /// stock generator on while it runs (generatorIsActive is saved), and Kerbalism's own background then makes
@@ -188,8 +235,65 @@ namespace FNPlugin.Background
             /// the step switches them off; FNGenerator switches them back on after the vessel loads.
             /// </summary>
             public readonly List<ConfigNode> StockGenerators = new List<ConfigNode>();
-            /// <summary>Capacity of every resource in flow-enabled storage (Kerbalism counts only those).</summary>
+            /// <summary>
+            /// The same on parts whose KSPIE generator has a source that is off (a nuclear engine not started yet: 3 to 60 EC/s of
+            /// Kerbalism's from nowhere): off for good, with the plant left to its catch-up too.
+            /// </summary>
+            public readonly List<ConfigNode> SilentGenerators = new List<ConfigNode>();
+            /// <summary>
+            /// Capacity of every resource in flow-enabled storage (Kerbalism counts only those), as the snapshot has it now
+            /// (<see cref="BeginStep"/>): batteries age, cells and tanks fail while nobody is near.
+            /// </summary>
             public readonly Dictionary<string, double> Capacity = new Dictionary<string, double>();
+            internal ProtoVessel Snapshot;
+
+            /// <summary>
+            /// What changes on the vessel between the steps, read anew: the capacities, and of every reactor the power left by the
+            /// poisons in its salt, the fuel it burns now (PlantFuel.Pick) and whether it can run at all (PlantFuel.Begin).
+            /// <paramref name="available"/> — the vessel's stock at the start of the step. Returns the fuel some reactor has none of, or null.
+            /// </summary>
+            public string BeginStep(Dictionary<string, double> available, double elapsed)
+            {
+                CountCapacity();
+                for (var r = 0; r < Spec.Reactors.Count; r++)
+                {
+                    var step = ReactorSteps[r];
+                    if (step == null) continue;
+                    var reactor = Spec.Reactors[r];
+                    reactor.ThermalMW = step.ThermalMW * step.PoisonFactor(ReactorParts[r]);
+                    var part = ReactorParts[r];
+                    // the loaded reactor asks for its maximum power, the fuel cheat makes every variant whole: the first one
+                    var pick = CheatOptions.InfinitePropellant ? 0
+                        : PlantFuel.Pick(step.Variants, fuel => Stock(part, fuel, available), reactor.TotalMW, elapsed);
+                    reactor.Fuels.Clear();
+                    reactor.Products.Clear();
+                    if (pick < 0 || pick >= step.Variants.Count) continue;
+                    reactor.Fuels.AddRange(step.Variants[pick].Fuels);
+                    reactor.Products.AddRange(step.Variants[pick].Products);
+                }
+                return PlantFuel.Begin(Spec, (r, fuel) => Stock(ReactorParts[r], fuel, available),
+                    r => ReactorSteps[r] != null && ReactorSteps[r].Poisoned(ReactorParts[r]), CheatOptions.InfinitePropellant);
+            }
+
+            /// <summary>What there is of a reactor's fuel: in its own tank (closed or not) or on the vessel.</summary>
+            public static double Stock(ProtoPartSnapshot part, ResourcePerMJ fuel, Dictionary<string, double> available)
+            {
+                if (fuel.Own) return part.resources.Where(p => p.resourceName == fuel.Resource).Sum(p => p.amount);
+                available.TryGetValue(fuel.Resource, out var amount);
+                return amount;
+            }
+
+            internal void CountCapacity()
+            {
+                Capacity.Clear();
+                foreach (var part in Snapshot.protoPartSnapshots)
+                    foreach (var resource in part.resources)
+                        if (resource.flowState)
+                        {
+                            Capacity.TryGetValue(resource.resourceName, out var capacity);
+                            Capacity[resource.resourceName] = capacity + resource.maxAmount;
+                        }
+            }
             /// <summary>Reactors left to their own catch-up, and why (for the log).</summary>
             public readonly List<string> Excluded = new List<string>();
             /// <summary>
@@ -225,11 +329,44 @@ namespace FNPlugin.Background
                 Spec.Generators.Clear();
                 ReactorNodes.Clear();
                 ReactorParts.Clear();
-                ReactorLocalFuels.Clear();
-                ReactorLocalProducts.Clear();
+                ReactorSteps.Clear();
                 StockGenerators.Clear();
                 Receivers.Clear();
             }
+        }
+
+        /// <summary>What a reactor's step is made of besides its ReactorSpec: what BeginStep chooses from and counts by.</summary>
+        public sealed class ReactorStep
+        {
+            /// <summary>Thermal power without the poisons, MW.</summary>
+            public double ThermalMW;
+            public readonly List<FuelVariant> Variants = new List<FuelVariant>();
+            public string[] Poisons = new string[0];
+            public double PoisonExponent = 1;
+            public string PoisonStop;
+            /// <summary>Lithium per MJ for Kerbalism's breeding process on the part; 0 — it does not breed.</summary>
+            public double BreederPerMJ;
+
+            /// <summary>As InterstellarFissionMSRGC.MaximumThermalPower: ((1 − the fill of the poisons' tanks)²)^k.</summary>
+            public double PoisonFactor(ProtoPartSnapshot part)
+            {
+                if (Poisons.Length == 0 || CheatOptions.UnbreakableJoints) return 1;
+                double amount = 0, room = 0;
+                foreach (var resource in part.resources)
+                    if (Poisons.Contains(resource.resourceName))
+                    {
+                        amount += resource.amount;
+                        room += resource.maxAmount;
+                    }
+                if (!(room > 0)) return 1;
+                var clean = Math.Max(0, 1 - amount / room);
+                var factor = Math.Pow(clean * clean, PoisonExponent);
+                return double.IsNaN(factor) ? 1 : Math.Min(1, factor);
+            }
+
+            /// <summary>The tank that shuts the loaded reactor down when it is full (InterstellarFissionMSRGC.OnFixedUpdate) is full.</summary>
+            public bool Poisoned(ProtoPartSnapshot part) =>
+                !string.IsNullOrEmpty(PoisonStop) && part.resources.Any(r => r.resourceName == PoisonStop && r.amount >= r.maxAmount);
         }
 
         private sealed class ReactorEntry
@@ -237,8 +374,7 @@ namespace FNPlugin.Background
             public ProtoPartSnapshot Part;
             public ConfigNode Node;
             public ReactorSpec Spec;
-            public List<string> LocalFuels;
-            public List<string> LocalProducts;
+            public ReactorStep Step;
             public bool HasGenerator;
             public string Exclusion;
             /// <summary>A thermal mode beamed power receiver standing in for a reactor (no fuel, no catch-up time).</summary>
@@ -289,8 +425,9 @@ namespace FNPlugin.Background
                 if (pair.Length == 2 && double.TryParse(pair[1], NumberStyles.Float, CultureInfo.InvariantCulture, out var perMJ)
                     && !double.IsNaN(perMJ) && !double.IsInfinity(perMJ) && perMJ >= 0)
                 {
+                    var own = pair[0].StartsWith(OwnMark, StringComparison.Ordinal);
                     if (perMJ > 0)
-                        list.Add(new ResourcePerMJ(pair[0], perMJ));
+                        list.Add(new ResourcePerMJ(own ? pair[0].Substring(OwnMark.Length) : pair[0], perMJ, own));
                 }
                 else
                     problems.Add(where + ": unreadable entry '" + entry + "'");
@@ -298,9 +435,45 @@ namespace FNPlugin.Background
             return list;
         }
 
+        private static IEnumerable<ConfigNode> StockGeneratorsOf(ProtoPartSnapshot part) =>
+            part.modules.Where(m => m.moduleName == "ModuleGenerator" && m.moduleValues != null).Select(m => m.moduleValues);
+
+        private static string[] Names(string text) => (text ?? "").Split(new[] { ';' }, StringSplitOptions.RemoveEmptyEntries);
+
+        /// <summary>The fuels of the reactor's mode into <paramref name="step"/>; a node saved before 2026-12-25 has the one it burnt then.</summary>
+        private static void ReadVariants(ConfigNode node, ReactorStep step, string where, List<string> problems)
+        {
+            if (int.TryParse(node.GetValue(Variants), NumberStyles.Integer, CultureInfo.InvariantCulture, out var count))
+            {
+                for (var i = 0; i < count; i++)
+                {
+                    var text = (node.GetValue(Variant + i.ToString(CultureInfo.InvariantCulture)) ?? "").Split('|');
+                    if (text.Length != 3)
+                    {
+                        problems.Add(where + ": unreadable fuel " + i);
+                        continue;
+                    }
+                    var variant = new FuelVariant { Name = text[0] };
+                    variant.Fuels.AddRange(ParseFlowList(text[1], where, problems));
+                    variant.Products.AddRange(ParseFlowList(text[2], where, problems));
+                    step.Variants.Add(variant);
+                }
+                return;
+            }
+            var only = new FuelVariant();
+            only.Fuels.AddRange(ParseFlowList(node.GetValue(Fuels), where, problems));
+            only.Products.AddRange(ParseFlowList(node.GetValue(Products), where, problems));
+            var ownFuels = Names(node.GetValue(LocalFuels));
+            foreach (var fuel in only.Fuels) fuel.Own = ownFuels.Contains(fuel.Resource);
+            var ownProducts = Names(node.GetValue(LocalProducts));
+            foreach (var product in only.Products) product.Own = ownProducts.Contains(product.Resource);
+            step.Variants.Add(only);
+        }
+
         public static VesselReading Read(ProtoVessel protoVessel, double spaceTemperature)
         {
-            var reading = new VesselReading();
+            var reading = new VesselReading { Snapshot = protoVessel };
+            reading.CountCapacity();
             reading.Spec.ExternalTemperatureK = spaceTemperature;
             var reactors = new List<ReactorEntry>();
             var reactorByPart = new Dictionary<uint, ReactorEntry>();
@@ -311,13 +484,6 @@ namespace FNPlugin.Background
 
             foreach (var part in protoVessel.protoPartSnapshots)
             {
-                foreach (var resource in part.resources)
-                    if (resource.flowState)
-                    {
-                        reading.Capacity.TryGetValue(resource.resourceName, out var capacity);
-                        reading.Capacity[resource.resourceName] = capacity + resource.maxAmount;
-                    }
-
                 foreach (var module in part.modules)
                 {
                     var node = module.moduleValues;
@@ -413,8 +579,6 @@ namespace FNPlugin.Background
                             Part = part,
                             Node = null,
                             Spec = new ReactorSpec { ThermalMW = 0, ChargedMW = 0, HotBathK = receiver.HotBath, MinimumThrottle = receiver.Minimum, ThrottlesOnOverheat = false },
-                            LocalFuels = new List<string>(),
-                            LocalProducts = new List<string>(),
                             Receiver = receiver
                         };
                         reactors.Add(receiverEntry);
@@ -442,10 +606,20 @@ namespace FNPlugin.Background
                             HotBathK = hotBath,
                             MinimumThrottle = Get(node, MinimumThrottle, 0),
                             ChargedProducesWasteHeat = GetBool(node, ChargedWasteHeat),
-                            OverheatFill = Get(node, OverheatFill, 0.95)
+                            OverheatFill = Get(node, OverheatFill, 0.95),
+                            OverheatMultiplier = Get(node, OverheatMultiplier, 10),
+                            OverheatExponent = Get(node, OverheatExponent, 2),
+                            MinimumOverheat = Get(node, MinimumOverheat, 0.01)
                         };
-                        spec.Fuels.AddRange(ParseFlowList(node.GetValue(Fuels), where, reading.Problems));
-                        spec.Products.AddRange(ParseFlowList(node.GetValue(Products), where, reading.Problems));
+                        var step = new ReactorStep
+                        {
+                            ThermalMW = thermal,
+                            Poisons = Names(node.GetValue(Poisons)),
+                            PoisonExponent = Get(node, PoisonExponent, 1),
+                            PoisonStop = node.GetValue(PoisonStop),
+                            BreederPerMJ = Math.Max(0, Get(node, BreederPerMJ, 0))
+                        };
+                        ReadVariants(node, step, where, reading.Problems);
                         spec.BreedingInputs.AddRange(ParseFlowList(node.GetValue(BreedingInputs), where, reading.Problems));
                         spec.BreedingOutputs.AddRange(ParseFlowList(node.GetValue(BreedingOutputs), where, reading.Problems));
                         if (node.HasValue(UpkeepMW))
@@ -474,8 +648,7 @@ namespace FNPlugin.Background
                             Part = part,
                             Node = node,
                             Spec = spec,
-                            LocalFuels = new List<string>((node.GetValue(LocalFuels) ?? "").Split(new[] { ';' }, StringSplitOptions.RemoveEmptyEntries)),
-                            LocalProducts = new List<string>((node.GetValue(LocalProducts) ?? "").Split(new[] { ';' }, StringSplitOptions.RemoveEmptyEntries))
+                            Step = step
                         };
                         // a Kerbalism process already burns this fuel mode (InterstellarReactor skips its own catch-up then)
                         var variant = node.GetValue("fuel_mode_variant");
@@ -508,6 +681,8 @@ namespace FNPlugin.Background
                         reading.Problems.Add(where + ": fed by part " + node.GetValue(ReactorPart) + ", which the model does not run");
                         reading.PowerIncomplete = true;
                     }
+                    else
+                        reading.SilentGenerators.AddRange(StockGeneratorsOf(pair.Value));
                     continue;
                 }
                 var mhdHotBath = 0.0;
@@ -572,17 +747,16 @@ namespace FNPlugin.Background
                 reading.Spec.Reactors.Add(reactor.Spec);
                 reading.ReactorNodes.Add(reactor.Node);
                 reading.ReactorParts.Add(reactor.Part);
-                reading.ReactorLocalFuels.Add(reactor.LocalFuels);
-                reading.ReactorLocalProducts.Add(reactor.LocalProducts);
+                reading.ReactorSteps.Add(reactor.Step);
             }
             foreach (var pair in generatorSpecs)
             {
                 if (!index.TryGetValue(pair.Key, out var reactorIndex)) continue;
                 pair.Value.Reactor = reactorIndex;
                 reading.Spec.Generators.Add(pair.Value);
-                foreach (var module in generatorParts[pair.Value].modules)
-                    if (module.moduleName == "ModuleGenerator" && module.moduleValues != null && !reading.StockGenerators.Contains(module.moduleValues))
-                        reading.StockGenerators.Add(module.moduleValues);
+                foreach (var stock in StockGeneratorsOf(generatorParts[pair.Value]))
+                    if (!reading.StockGenerators.Contains(stock))
+                        reading.StockGenerators.Add(stock);
             }
 
             // BeamedPowerReceiver switches electric (non-thermal) receivers off at a 95 % waste heat bar, which the

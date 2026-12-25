@@ -1721,6 +1721,7 @@ namespace FNPlugin.Reactors
                 reactor_power_ratio = 0;
                 PluginHelper.SetAnimationRatio(0, pulseAnimation);
                 powerPercent = 0;
+                if (Kerbalism.IsLoaded) SetBreeder(part.Resources[Background.BackgroundSnapshot.BreederResource], 0);
             }
 
             UpdatePlayedSound();
@@ -1907,9 +1908,7 @@ namespace FNPlugin.Reactors
 
                 var geeforce = double.IsNaN(currentGeeForce) || double.IsInfinity(currentGeeForce) ? 0 : currentGeeForce;
 
-                var scaledGeeforce = Math.Pow(Math.Max(geeforce - geeForceThreshHold, 0) * geeForceMultiplier, geeForceExponent);
-
-                geeForceModifier = Math.Min(Math.Max(1 - scaledGeeforce, minGeeForceModifier), 1);
+                geeForceModifier = GeeForceFactor(geeforce);
             }
             else
                 geeForceModifier = 1;
@@ -2066,11 +2065,22 @@ namespace FNPlugin.Reactors
             return fuelUseForPower > 0 ? GetFuelAvailability(reactorFuel) / fuelUseForPower : 0;
         }
 
+        private static void SetBreeder(PartResource breeder, double lithiumPerSecond)
+        {
+            if (breeder == null) return;
+            breeder.maxAmount = lithiumPerSecond;
+            breeder.amount = lithiumPerSecond;
+        }
+
         private void BreedTritium(double neutronPowerReceivedEachSecond, double fixedDeltaTime, bool immediate = false)
         {
             _lithiumConsumedPerSecond = 0;
             _tritiumProducedPerSecond = 0;
             _heliumProducedPerSecond = 0;
+
+            // Fork: Kerbalism's breeding process runs at the amount of this resource, near and far: none unless set below
+            var lithiumBreedControlResource = Kerbalism.IsLoaded ? part.Resources[Background.BackgroundSnapshot.BreederResource] : null;
+            SetBreeder(lithiumBreedControlResource, 0);
 
             // verify if there is any lithium6 storage present
             var partResourceLithium6 = part.Resources[ResourceSettings.Config.Lithium6];
@@ -2110,13 +2120,10 @@ namespace FNPlugin.Reactors
             _tritiumProducedPerSecond = _lithiumConsumedPerSecond * _tritiumBreedingMassAdjustment;
             _heliumProducedPerSecond = _lithiumConsumedPerSecond * _heliumBreedingMassAdjustment;
 
-            PartResource lithiumBreedControlResource = Kerbalism.IsLoaded ? part.Resources["_Lithium6Breeder"] : null;
-
-            if (Kerbalism.IsLoaded && lithiumBreedControlResource != null)
+            if (lithiumBreedControlResource != null)
             {
                 // configure Kerbalism to consume lithium and produce helium and tritium gas
-                lithiumBreedControlResource.maxAmount = lithiumRequest;
-                lithiumBreedControlResource.amount = lithiumRequest;
+                SetBreeder(lithiumBreedControlResource, lithiumRequest);
             }
             else if (!CheatOptions.InfinitePropellant && _lithiumConsumedPerSecond > 0)
             {
@@ -2369,6 +2376,34 @@ namespace FNPlugin.Reactors
             charged = momentary > 1e-6 ? MaximumChargedPower / momentary * (1 - lostChargedPowerRatio) : 0;
         }
 
+        /// <summary>
+        /// Fork: the factor of MaximumThermalPower that comes from poisons in the reactor's own tanks (the molten salt reactors'
+        /// actinides): divided out of the saved power, the background counts it anew every step. 1 — none.
+        /// </summary>
+        protected virtual double BackgroundPoison(out string[] resources, out double exponent, out string stop)
+        {
+            resources = null;
+            exponent = 1;
+            stop = null;
+            return 1;
+        }
+
+        /// <summary>
+        /// On the ground the weight is there for good: the share of the reactor's power it leaves (UpdateGeeforceModifier), for the
+        /// background, where BackgroundPowers has divided the momentary one out. 1 in flight.
+        /// </summary>
+        private double StandingGeeFactor()
+        {
+            if (!hasBuoyancyEffects || CheatOptions.UnbreakableJoints || vessel == null || !vessel.LandedOrSplashed || vessel.mainBody == null) return 1;
+            return GeeForceFactor(FlightGlobals.getGeeForceAtPosition(vessel.GetWorldPos3D()).magnitude / PhysicsGlobals.GravitationalAcceleration);
+        }
+
+        private double GeeForceFactor(double gees)
+        {
+            var scaledGeeforce = Math.Pow(Math.Max(gees - geeForceThreshHold, 0) * geeForceMultiplier, geeForceExponent);
+            return Math.Min(Math.Max(1 - scaledGeeforce, minGeeForceModifier), 1);
+        }
+
         public override void OnLoad(ConfigNode node)
         {
             base.OnLoad(node);
@@ -2379,7 +2414,8 @@ namespace FNPlugin.Reactors
         {
             base.OnSave(node);
             if (HighLogic.LoadedSceneIsFlight)
-                Background.BackgroundSnapshot.Save(this, node, _backgroundReady, _loadedBackgroundValues, SaveBackgroundValues, ref _backgroundErrorLogged);
+                Background.BackgroundSnapshot.Save(this, node, _backgroundReady, _loadedBackgroundValues, SaveBackgroundValues, ref _backgroundErrorLogged,
+                    part != null && part.State == PartStates.IDLE && part.ResumeState != PartStates.ACTIVE);
         }
 
         /// <summary>
@@ -2403,6 +2439,19 @@ namespace FNPlugin.Reactors
             node.SetValue(Background.BackgroundSnapshot.PowerUnknown, "False", true);
 
             BackgroundPowers(out var thermal, out var charged);
+            // the weight on the ground counts twice, as in OnFixedUpdate (in MaximumThermalPower and in the supply), and the fuel is
+            // billed for the power divided by it once (ProcessReactorFuel)
+            var gee = StandingGeeFactor();
+            thermal *= gee * gee;
+            charged *= gee * gee;
+            var poison = BackgroundPoison(out var poisons, out var poisonExponent, out var poisonStop);
+            if (poisons != null && poison > 1e-6)
+            {
+                thermal /= poison;
+                node.SetValue(Background.BackgroundSnapshot.Poisons, string.Join(";", poisons), true);
+                node.SetValue(Background.BackgroundSnapshot.PoisonExponent, Background.BackgroundSnapshot.Number(poisonExponent), true);
+                node.SetValue(Background.BackgroundSnapshot.PoisonStop, poisonStop ?? "", true);
+            }
             node.SetValue(Background.BackgroundSnapshot.Active, (thermal + charged > 0).ToString(), true);
             node.SetValue(Background.BackgroundSnapshot.ThermalMW, Background.BackgroundSnapshot.Number(thermal), true);
             node.SetValue(Background.BackgroundSnapshot.ChargedMW, Background.BackgroundSnapshot.Number(charged), true);
@@ -2410,6 +2459,9 @@ namespace FNPlugin.Reactors
             node.SetValue(Background.BackgroundSnapshot.MinimumThrottle, Background.BackgroundSnapshot.Number(Math.Max(MinimumThrottle, ForcedMinimumThrottleRatio)), true);
             node.SetValue(Background.BackgroundSnapshot.ChargedWasteHeat, chargedPowerProducesWasteheat.ToString(), true);
             node.SetValue(Background.BackgroundSnapshot.OverheatFill, Background.BackgroundSnapshot.Number(hasOverheatEffects ? overheatThreshHold : 1), true);
+            node.SetValue(Background.BackgroundSnapshot.OverheatMultiplier, Background.BackgroundSnapshot.Number(overheatMultiplier), true);
+            node.SetValue(Background.BackgroundSnapshot.OverheatExponent, Background.BackgroundSnapshot.Number(overheatExponent), true);
+            node.SetValue(Background.BackgroundSnapshot.MinimumOverheat, Background.BackgroundSnapshot.Number(minOverheatModifier), true);
 
             // a fusion reactor's plasma upkeep (step Т6-0); written even with the infinite electricity cheat on: the
             // background step checks the cheat itself
@@ -2428,42 +2480,38 @@ namespace FNPlugin.Reactors
                 node.SetValue(Background.BackgroundSnapshot.UpkeepHighPriority, upkeep.HighPriority.ToString(), true);
             }
 
+            // Every fuel of the mode, in its order: the step chooses among them (a tank of gas runs dry, the liquid one goes on).
             // Same amounts per MJ as ConsumeReactorFuel / ProduceReactorProduct. Written even with the infinite fuel
             // cheat on: the background step checks the cheat itself, a save must not keep it.
-            var fuels = new List<KeyValuePair<string, double>>();
-            var localFuels = new List<string>();
-            var products = new List<KeyValuePair<string, double>>();
-            var localProducts = new List<string>();
-            if (FuelEfficiency > 0 && !simulateConsumption)
+            var variants = _currentFuelMode.Variants.OrderBy(m => m.Position).ToList();
+            node.SetValue(Background.BackgroundSnapshot.Variants, variants.Count.ToString(System.Globalization.CultureInfo.InvariantCulture), true);
+            for (var i = 0; i < variants.Count; i++)
             {
-                foreach (var fuel in variant.ReactorFuels.Where(f => !f.Simulate))
+                var saved = new Background.Core.FuelVariant { Name = variants[i].Name };
+                if (FuelEfficiency > 0 && !simulateConsumption)
                 {
-                    fuels.Add(new KeyValuePair<string, double>(fuel.ResourceName, fuel.AmountFuelUsePerMj * fuelUsePerMJMult / FuelEfficiency));
-                    if (!fuel.ConsumeGlobal)
-                        localFuels.Add(fuel.ResourceName);
+                    foreach (var fuel in variants[i].ReactorFuels.Where(f => !f.Simulate))
+                        saved.Fuels.Add(new Background.Core.ResourcePerMJ(fuel.ResourceName, fuel.AmountFuelUsePerMj * fuelUsePerMJMult / FuelEfficiency / gee, !fuel.ConsumeGlobal));
+                    foreach (var product in variants[i].ReactorProducts.Where(p => !p.Simulate))
+                        saved.Products.Add(new Background.Core.ResourcePerMJ(product.ResourceName,
+                            product.AmountProductUsePerMj * fuelUsePerMJMult / product.FuelEfficiencyDivisor(FuelEfficiency) / gee, !product.ProduceGlobal));
                 }
-                foreach (var product in variant.ReactorProducts.Where(p => !p.Simulate))
-                {
-                    products.Add(new KeyValuePair<string, double>(product.ResourceName, product.AmountProductUsePerMj * fuelUsePerMJMult / product.FuelEfficiencyDivisor(FuelEfficiency)));
-                    if (!product.ProduceGlobal)
-                        localProducts.Add(product.ResourceName);
-                }
+                node.SetValue(Background.BackgroundSnapshot.Variant + i.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                    Background.BackgroundSnapshot.VariantText(saved), true);
             }
-            node.SetValue(Background.BackgroundSnapshot.Fuels, Background.BackgroundSnapshot.FlowList(fuels), true);
-            node.SetValue(Background.BackgroundSnapshot.LocalFuels, string.Join(";", localFuels), true);
-            node.SetValue(Background.BackgroundSnapshot.Products, Background.BackgroundSnapshot.FlowList(products), true);
-            node.SetValue(Background.BackgroundSnapshot.LocalProducts, string.Join(";", localProducts), true);
 
-            // Tritium breeding as BreedTritium does it, per MJ of total power (it runs on the thermal part); not when a
-            // Kerbalism process (_Lithium6Breeder) does the breeding
+            // Tritium breeding as BreedTritium does it, per MJ of total power (it runs on the thermal part); where a
+            // Kerbalism process (_Lithium6Breeder) does the breeding, the step gives it the rate
             var breedingInputs = new List<KeyValuePair<string, double>>();
             var breedingOutputs = new List<KeyValuePair<string, double>>();
             var lithium = part.Resources[ResourceSettings.Config.Lithium6];
-            if (breedtritium && lithium != null && lithium.maxAmount > 0 && part.Resources["_Lithium6Breeder"] == null && _lithium6Density > 0)
+            if (breedtritium && lithium != null && lithium.maxAmount > 0 && _lithium6Density > 0)
             {
                 var absorption = Math.Max(0.01, Math.Sqrt(lithium.amount / lithium.maxAmount) - 0.0001);
                 var lithiumPerMJ = _currentFuelMode.TritiumBreedModifier * _currentFuelMode.NeutronsRatio * _staticBreedRate * absorption / _lithium6Density * ThermalPowerRatio;
-                if (lithiumPerMJ > 0)
+                if (part.Resources[Background.BackgroundSnapshot.BreederResource] != null)
+                    node.SetValue(Background.BackgroundSnapshot.BreederPerMJ, Background.BackgroundSnapshot.Number(Math.Max(0, lithiumPerMJ)), true);
+                else if (lithiumPerMJ > 0)
                 {
                     breedingInputs.Add(new KeyValuePair<string, double>(ResourceSettings.Config.Lithium6, lithiumPerMJ));
                     breedingOutputs.Add(new KeyValuePair<string, double>(ResourceSettings.Config.TritiumGas, lithiumPerMJ * _tritiumBreedingMassAdjustment));
@@ -2589,6 +2637,10 @@ namespace FNPlugin.Reactors
                 Debug.Log("[KSPI]: CurrentFuelMode = " + CurrentFuelMode.DisplayName);
         }
 
+        /// <summary>Fork: what this reactor has burnt of the vessel's common tanks since it was loaded, units by resource (Homestead's acceptance of ships
+        /// tells by it the fuel of the reactor from what the plants aboard take).</summary>
+        public readonly Dictionary<string, double> burntOfCommon = new Dictionary<string, double>();
+
         protected double ConsumeReactorFuel(ReactorFuel fuel, double powerInMj, double deltaTime, PartResource resourceControl = null )
         {
             if (fuel == null)
@@ -2611,6 +2663,11 @@ namespace FNPlugin.Reactors
             {
                 var result = simulateConsumption ||  fuel.Simulate ? 0
                     : part.RequestResource(fuel.Definition.id, consumeAmountInUnitOfStorage * deltaTime, ResourceFlowMode.STAGE_PRIORITY_FLOW, resourceControl != null);
+                if (result > 0 && resourceControl == null)
+                {
+                    burntOfCommon.TryGetValue(fuel.ResourceName, out var before);
+                    burntOfCommon[fuel.ResourceName] = before + result;
+                }
 
                 return (simulateConsumption || fuel.Simulate || CheatOptions.InfinitePropellant ? consumeAmountInUnitOfStorage : result) * fuel.DensityInTon;
             }

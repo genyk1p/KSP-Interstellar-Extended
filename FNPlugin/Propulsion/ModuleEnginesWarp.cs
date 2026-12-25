@@ -118,8 +118,8 @@ namespace FNPlugin.Propulsion
         // Update
         public override void OnUpdate()
         {
-            // stop engines and drop out of timewarp when X pressed
-            if (vessel.packed && _throttlePersistent > 0 && Input.GetKeyDown(KeyCode.X))
+            // stop engines and drop out of timewarp when the throttle cut-off key (X by default) is pressed
+            if (vessel.packed && _throttlePersistent > 0 && GameSettings.THROTTLE_CUTOFF.GetKeyDown())
             {
                 // Return to realtime
                 TimeWarp.SetRate(0, true);
@@ -159,7 +159,7 @@ namespace FNPlugin.Propulsion
             if (propellantResourceDefinition1 != null)
             {
                 ratioSumOverall += ratio1;
-                if (propellantResourceDefinition1.density > 0)
+                if (MassOf(propellantResourceDefinition1) > 0)
                 {
                     ratioSumWithMass = ratio1;
                     densitySum += propellantResourceDefinition1.density * ratio1;
@@ -168,7 +168,7 @@ namespace FNPlugin.Propulsion
             if (propellantResourceDefinition2 != null)
             {
                 ratioSumOverall += ratio2;
-                if (propellantResourceDefinition2.density > 0)
+                if (MassOf(propellantResourceDefinition2) > 0)
                 {
                     ratioSumWithMass = ratio2;
                     densitySum += propellantResourceDefinition2.density * ratio2;
@@ -177,7 +177,7 @@ namespace FNPlugin.Propulsion
             if (propellantResourceDefinition3 != null)
             {
                 ratioSumOverall += ratio3;
-                if (propellantResourceDefinition3.density > 0)
+                if (MassOf(propellantResourceDefinition3) > 0)
                 {
                     ratioSumWithMass = ratio3;
                     densitySum += propellantResourceDefinition3.density * ratio3;
@@ -186,7 +186,7 @@ namespace FNPlugin.Propulsion
             if (propellantResourceDefinition4 != null)
             {
                 ratioSumOverall += ratio4;
-                if (propellantResourceDefinition4.density > 0)
+                if (MassOf(propellantResourceDefinition4) > 0)
                 {
                     ratioSumWithMass = ratio4;
                     densitySum += propellantResourceDefinition4.density * ratio4;
@@ -197,18 +197,44 @@ namespace FNPlugin.Propulsion
             massPropellantRatio = ratioSumWithMass / ratioSumOverall;
             ratioSumWithoutMass = ratioSumOverall - ratioSumWithMass;
 
-            fuelWithMassPercentage1 = propellantResourceDefinition1 != null && propellantResourceDefinition1.density > 0 ? ratio1 / ratioSumWithMass : 0;
-            fuelWithMassPercentage2 = propellantResourceDefinition2 != null && propellantResourceDefinition2.density > 0 ? ratio2 / ratioSumWithMass : 0;
-            fuelWithMassPercentage3 = propellantResourceDefinition3 != null && propellantResourceDefinition3.density > 0 ? ratio3 / ratioSumWithMass : 0;
-            fuelWithMassPercentage4 = propellantResourceDefinition4 != null && propellantResourceDefinition4.density > 0 ? ratio4 / ratioSumWithMass : 0;
+            fuelWithMassPercentage1 = propellantResourceDefinition1 != null && MassOf(propellantResourceDefinition1) > 0 ? ratio1 / ratioSumWithMass : 0;
+            fuelWithMassPercentage2 = propellantResourceDefinition2 != null && MassOf(propellantResourceDefinition2) > 0 ? ratio2 / ratioSumWithMass : 0;
+            fuelWithMassPercentage3 = propellantResourceDefinition3 != null && MassOf(propellantResourceDefinition3) > 0 ? ratio3 / ratioSumWithMass : 0;
+            fuelWithMassPercentage4 = propellantResourceDefinition4 != null && MassOf(propellantResourceDefinition4) > 0 ? ratio4 / ratioSumWithMass : 0;
 
-            masslessFuelPercentage1 = propellantResourceDefinition1 != null && propellantResourceDefinition1.density <= 0 ? ratio1 / ratioSumWithoutMass : 0;
-            masslessFuelPercentage2 = propellantResourceDefinition2 != null && propellantResourceDefinition2.density <= 0 ? ratio2 / ratioSumWithoutMass : 0;
-            masslessFuelPercentage3 = propellantResourceDefinition3 != null && propellantResourceDefinition3.density <= 0 ? ratio3 / ratioSumWithoutMass : 0;
-            masslessFuelPercentage4 = propellantResourceDefinition4 != null && propellantResourceDefinition4.density <= 0 ? ratio4 / ratioSumWithoutMass : 0;
+            masslessFuelPercentage1 = propellantResourceDefinition1 != null && MassOf(propellantResourceDefinition1) <= 0 ? ratio1 / ratioSumWithoutMass : 0;
+            masslessFuelPercentage2 = propellantResourceDefinition2 != null && MassOf(propellantResourceDefinition2) <= 0 ? ratio2 / ratioSumWithoutMass : 0;
+            masslessFuelPercentage3 = propellantResourceDefinition3 != null && MassOf(propellantResourceDefinition3) <= 0 ? ratio3 / ratioSumWithoutMass : 0;
+            masslessFuelPercentage4 = propellantResourceDefinition4 != null && MassOf(propellantResourceDefinition4) <= 0 ? ratio4 / ratioSumWithoutMass : 0;
         }
 
-        private double CollectFuel(double requestedMass, ResourceFlowMode fuelMode = ResourceFlowMode.STACK_PRIORITY_SEARCH)
+        /// <summary>
+        /// Fork: the propellant's density as the specific impulse counts it: 0 for one with ignoreForIsp (the air), it is drawn by its share
+        /// beside the fuel, as a massless one.
+        /// </summary>
+        private double MassOf(PartResourceDefinition definition)
+        {
+            if (propellants != null)
+                foreach (var propellant in propellants)
+                    if (propellant.id == definition.id && propellant.ignoreForIsp)
+                        return 0;
+            return definition.density;
+        }
+
+        /// <summary>
+        /// Fork: where the engine takes a propellant from at ×1 — its own flow mode, else the resource's (upstream: from the whole vessel,
+        /// through closed crossfeed too; a docked lander lost its fuel to the ship's burn on rails).
+        /// </summary>
+        private ResourceFlowMode FlowOf(PartResourceDefinition definition)
+        {
+            if (propellants != null)
+                foreach (var propellant in propellants)
+                    if (propellant.id == definition.id)
+                        return propellant.GetFlowMode();
+            return definition.resourceFlowMode;
+        }
+
+        private double CollectFuel(double requestedMass)
         {
             fuelRequestAmount1 = 0;
             fuelRequestAmount2 = 0;
@@ -230,22 +256,22 @@ namespace FNPlugin.Propulsion
             if (propellantResourceDefinition1 != null && ratio1 > 0)
             {
                 fuelRequestAmount1 = fuelWithMassPercentage1 > 0 ? fuelWithMassPercentage1 * propellantWithMassNeededInLiter : masslessFuelPercentage1 * masslessResourceNeeded;
-                availableRatio = Math.Min(availableRatio, part.GetResourceAvailable(propellantResourceDefinition1, fuelMode) / fuelRequestAmount1);
+                availableRatio = Math.Min(availableRatio, part.GetResourceAvailable(propellantResourceDefinition1, FlowOf(propellantResourceDefinition1)) / fuelRequestAmount1);
             }
             if (propellantResourceDefinition2 != null && ratio2 > 0)
             {
                 fuelRequestAmount2 = fuelWithMassPercentage2 > 0 ? fuelWithMassPercentage2 * propellantWithMassNeededInLiter : masslessFuelPercentage2 * masslessResourceNeeded;
-                availableRatio = Math.Min(availableRatio, part.GetResourceAvailable(propellantResourceDefinition2, fuelMode) / fuelRequestAmount2);
+                availableRatio = Math.Min(availableRatio, part.GetResourceAvailable(propellantResourceDefinition2, FlowOf(propellantResourceDefinition2)) / fuelRequestAmount2);
             }
             if (propellantResourceDefinition3 != null && ratio3 > 0)
             {
                 fuelRequestAmount3 = fuelWithMassPercentage3 > 0 ? fuelWithMassPercentage3 * propellantWithMassNeededInLiter : masslessFuelPercentage3 * masslessResourceNeeded;
-                availableRatio = Math.Min(availableRatio, part.GetResourceAvailable(propellantResourceDefinition3, fuelMode) / fuelRequestAmount3);
+                availableRatio = Math.Min(availableRatio, part.GetResourceAvailable(propellantResourceDefinition3, FlowOf(propellantResourceDefinition3)) / fuelRequestAmount3);
             }
             if (propellantResourceDefinition4 != null && ratio4 > 0)
             {
                 fuelRequestAmount4 = fuelWithMassPercentage4 > 0 ? fuelWithMassPercentage4 * propellantWithMassNeededInLiter : masslessFuelPercentage4 * masslessResourceNeeded;
-                availableRatio = Math.Min(availableRatio, part.GetResourceAvailable(propellantResourceDefinition4, fuelMode) / fuelRequestAmount4);
+                availableRatio = Math.Min(availableRatio, part.GetResourceAvailable(propellantResourceDefinition4, FlowOf(propellantResourceDefinition4)) / fuelRequestAmount4);
             }
 
             // ignore insignificant amount
@@ -260,22 +286,22 @@ namespace FNPlugin.Propulsion
             double receivedRatio = 1;
             if (fuelRequestAmount1 > 0 && !double.IsNaN(fuelRequestAmount1) && !double.IsInfinity(fuelRequestAmount1))
             {
-                consumedPropellant1 = part.RequestResource(propellantResourceDefinition1.id, fuelRequestAmount1 * availableRatio, fuelMode);
+                consumedPropellant1 = part.RequestResource(propellantResourceDefinition1.id, fuelRequestAmount1 * availableRatio, FlowOf(propellantResourceDefinition1));
                 receivedRatio = Math.Min(receivedRatio, fuelRequestAmount1 > 0 ? consumedPropellant1 / fuelRequestAmount1 : 0);
             }
             if (fuelRequestAmount2 > 0 && !double.IsNaN(fuelRequestAmount2) && !double.IsInfinity(fuelRequestAmount2))
             {
-                consumedPropellant2 = part.RequestResource(propellantResourceDefinition2.id, fuelRequestAmount2 * availableRatio, fuelMode);
+                consumedPropellant2 = part.RequestResource(propellantResourceDefinition2.id, fuelRequestAmount2 * availableRatio, FlowOf(propellantResourceDefinition2));
                 receivedRatio = Math.Min(receivedRatio, fuelRequestAmount2 > 0 ? consumedPropellant2 / fuelRequestAmount2 : 0);
             }
             if (fuelRequestAmount3 > 0 && !double.IsNaN(fuelRequestAmount3) && !double.IsInfinity(fuelRequestAmount3))
             {
-                consumedPropellant3 = part.RequestResource(propellantResourceDefinition3.id, fuelRequestAmount3 * availableRatio, fuelMode);
+                consumedPropellant3 = part.RequestResource(propellantResourceDefinition3.id, fuelRequestAmount3 * availableRatio, FlowOf(propellantResourceDefinition3));
                 receivedRatio = Math.Min(receivedRatio, fuelRequestAmount3 > 0 ? consumedPropellant3 / fuelRequestAmount3 : 0);
             }
             if (fuelRequestAmount4 > 0 && !double.IsNaN(fuelRequestAmount4) && !double.IsInfinity(fuelRequestAmount4))
             {
-                consumedPropellant4 = part.RequestResource(propellantResourceDefinition4.id, fuelRequestAmount4 * availableRatio, fuelMode);
+                consumedPropellant4 = part.RequestResource(propellantResourceDefinition4.id, fuelRequestAmount4 * availableRatio, FlowOf(propellantResourceDefinition4));
                 receivedRatio = Math.Min(receivedRatio, fuelRequestAmount4 > 0 ? consumedPropellant4 / fuelRequestAmount4 : 0);
             }
 
@@ -313,7 +339,8 @@ namespace FNPlugin.Propulsion
             if (!vessel.packed)
             {
                 // allow throttle to be used up to Geeforce threshold
-                TimeWarp.GThreshold = GThreshold;
+                if (finalThrust > 0)
+                    WarpAcceleration.Allow(vessel, GThreshold);
 
                 demandMass = requestedFlow * (double)(decimal)TimeWarp.fixedDeltaTime;
 
@@ -385,7 +412,7 @@ namespace FNPlugin.Propulsion
                         return;
                     }
 
-                    fuelRatio = CollectFuel(demandMass, ResourceFlowMode.ALL_VESSEL);
+                    fuelRatio = CollectFuel(demandMass);
 
                     // Calculate thrust and deltaV if demand output > 0
                     if (IsPositiveValidNumber(fuelRatio) && IsPositiveValidNumber(demandMass) && IsPositiveValidNumber(_totalMassVessel) && IsPositiveValidNumber(_realIsp))

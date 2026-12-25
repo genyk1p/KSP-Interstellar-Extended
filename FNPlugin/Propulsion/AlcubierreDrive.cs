@@ -460,8 +460,9 @@ namespace FNPlugin.Propulsion
                     // ActivateWarpDrive set the target to 0: without this the window says "Charging" while the charge
                     // slowly leaves (nuc-tz N5). 100 as StartCharging; a slider above 100 before the start is not kept
                     antigravityPercentage = 100;
-                    return;
                 }
+                // fork: tried again in the next frame. Upstream went on here and started the warp at any power, spending the whole charge
+                return;
             }
 
             _initiateWarpTimeout = 0; // stop initiating to warp
@@ -1694,7 +1695,7 @@ namespace FNPlugin.Propulsion
             antigravityAcceleration = antigravityForceVector.magnitude;
 
             if (antigravityAcceleration > 0)
-                TimeWarp.GThreshold = GThreshold;
+                WarpAcceleration.Allow(vessel, GThreshold);
 
             if (!double.IsNaN(antigravityForceVector.x) && !double.IsNaN(antigravityForceVector.y) && !double.IsNaN(antigravityForceVector.z))
             {

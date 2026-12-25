@@ -31,6 +31,9 @@ namespace FNPlugin.Resources
         double dLastActiveTime;
         [KSPField(isPersistant = true)]
         double dLastPseudoMinedAmount;
+        /// <summary>Fork: the same for ore, which has a formula of its own; below 0 — a save without it.</summary>
+        [KSPField(isPersistant = true)]
+        double dLastOreMinedAmount = -1;
 
         [KSPField(isPersistant = true)]
         public float windowPositionX = 20;
@@ -708,10 +711,25 @@ namespace FNPlugin.Resources
             return part.RequestResource(resourceName, -amount, ResourceFlowMode.ALL_VESSEL);
         }
 
-        private void StoreDataForOfflineMining(double amount)
+        private void StoreDataForOfflineMining(double amount, double oreAmount)
         {
             // then add to the end of the list
             dLastPseudoMinedAmount = amount;
+            dLastOreMinedAmount = oreAmount;
+        }
+
+        /// <summary>Fork: the drill has struck something here and no tank has room for any of it.</summary>
+        private bool NoRoomForAny()
+        {
+            var any = false;
+            foreach (var resource in localResources)
+            {
+                if (!CrustalResourceAbundanceDict.TryGetValue(resource.ResourceName, out var abundance) || abundance == null || !(abundance.Local > 0)) continue;
+                any = true;
+                if (CalculateSpareRoom(resource) > 0) return false;
+                resource.Production = 0;
+            }
+            return any;
         }
 
 
@@ -726,21 +744,6 @@ namespace FNPlugin.Resources
         {
             if (!offlineCollecting)
             {
-                double percentPower = HasEnoughPower(deltaTime);
-
-                if(percentPower < minimumPowerNeeded)
-                {
-                    if(powerCountdown > 0)
-                    {
-                        powerCountdown -= 1;
-                        return;
-                    }
-
-                    ScreenMessages.PostScreenMessage(Localizer.Format("#LOC_KSPIE_UniversalCrustExtractor_PostMsg1"), 3.0f, ScreenMessageStyle.LOWER_CENTER);//"Not enough power to run the universal drill."
-                    DisableCollector();
-                    return;
-                }
-
                 reasonNotCollecting = CheckIfCollectingPossible();
 
                 if (!string.IsNullOrEmpty(reasonNotCollecting)) // collecting not possible due to some reasons.
@@ -766,10 +769,32 @@ namespace FNPlugin.Resources
                     return;
                 }
 
+                // fork: nowhere to put anything it digs here — no power taken, it waits
+                if (NoRoomForAny())
+                {
+                    StoreDataForOfflineMining(0, 0);
+                    return;
+                }
+
+                double percentPower = HasEnoughPower(deltaTime);
+
+                if(percentPower < minimumPowerNeeded)
+                {
+                    if(powerCountdown > 0)
+                    {
+                        powerCountdown -= 1;
+                        return;
+                    }
+
+                    ScreenMessages.PostScreenMessage(Localizer.Format("#LOC_KSPIE_UniversalCrustExtractor_PostMsg1"), 3.0f, ScreenMessageStyle.LOWER_CENTER);//"Not enough power to run the universal drill."
+                    DisableCollector();
+                    return;
+                }
+
                 double minedAmount = crustThickness * drillSize * effectiveness * percentPower;
                 double minedAmountStock = 0.0005 * drillSize * effectiveness * percentPower;
 
-                StoreDataForOfflineMining(minedAmount);
+                StoreDataForOfflineMining(minedAmount, minedAmountStock);
 
                 foreach (CrustalResource resource in localResources)
                 {
@@ -813,7 +838,9 @@ namespace FNPlugin.Resources
                         continue;
 
                     //amount = CalculateResourceAmountCollected(dLastPseudoMinedAmount, abundance.GlobalWithVariance, abundance.Local, deltaTime);
-                    resource.Production = dLastPseudoMinedAmount * abundance.Local;
+                    // fork: ore by its own formula, as in the loaded branch (upstream dug it by the crust: 34 to 170 times more on Duna)
+                    resource.Production = (resource.ResourceName != "Ore" ? dLastPseudoMinedAmount
+                        : dLastOreMinedAmount >= 0 ? dLastOreMinedAmount : 0.0005 * drillSize * effectiveness) * abundance.Local;
                     CalculateSpareRoom(resource);
                     if (resource.SpareRoom > 0 && resource.Production > 0)
                     {

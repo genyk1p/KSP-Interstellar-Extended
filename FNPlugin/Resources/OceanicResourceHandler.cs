@@ -111,6 +111,20 @@ namespace FNPlugin.Resources
             return bodyOceanicComposition;
         }
 
+        /// <summary>
+        /// Fork: the sea of a sample body by its name from the definition file, as the air is taken (upstream looked for the body itself in the
+        /// game: no Titan, Earth or Europa here — the seas of Huygen and of the hidden planets were empty).
+        /// </summary>
+        private static List<OceanicResource> Sample(string name)
+        {
+            var pack = GameDatabase.Instance.GetConfigNodes("OCEANIC_RESOURCE_PACK_DEFINITION_KSPI").FirstOrDefault();
+            if (pack == null) return new List<OceanicResource>();
+            Debug.Log("[KSPI]: the ocean is taken to be like the one of " + name);
+            return pack.nodes.Cast<ConfigNode>().Where(res => res.GetValue("celestialBodyName") == name)
+                .Select(orsc => new OceanicResource(orsc.HasValue("resourceName") ? orsc.GetValue("resourceName") : null,
+                    double.Parse(orsc.GetValue("abundance"), System.Globalization.CultureInfo.InvariantCulture), orsc.GetValue("guiName"))).ToList();
+        }
+
         public static List<OceanicResource> GenerateCompositionFromCelestialBody(CelestialBody celestialBody) // generates oceanic composition based on planetary characteristics
         {
             var bodyOceanicComposition = new List<OceanicResource>(); // instantiate a new list that this function will be returning
@@ -135,37 +149,37 @@ namespace FNPlugin.Resources
                 if (celestialBody.Mass < (homeworld.Mass / 1000) && pressureAtSurface > 0 && pressureAtSurface < 10) // is it tiny and has only trace atmosphere?
                 {
                     // it is similar to Enceladus, use that as a template
-                    bodyOceanicComposition = GetOceanicCompositionForBody(FlightGlobals.Bodies.Single(b => b.name == "Enceladus").flightGlobalsIndex);
+                    bodyOceanicComposition = Sample("Enceladus");
                 }
                 else if (celestialBody.Mass < (homeworld.Mass / 100) && pressureAtSurface > 0 && pressureAtSurface < 100) // is it still tiny, but a bit larger and has thin atmosphere?
                 {
                     // it is Europa-like, use Europa as a template
-                    bodyOceanicComposition = GetOceanicCompositionForBody(FlightGlobals.Bodies.Single(b => b.name == "Europa").flightGlobalsIndex);
+                    bodyOceanicComposition = Sample("Europa");
                 }
                 else if (celestialBody.Mass < (homeworld.Mass / 40) && pressureAtSurface > 0 && pressureAtSurface < 10 && celestialBody.atmosphereContainsOxygen) // if it is significantly smaller than the homeworld and has trace atmosphere with oxygen
                 {
                     // it is Ganymede-like, use Ganymede as a template
-                    bodyOceanicComposition = GetOceanicCompositionForBody(FlightGlobals.Bodies.Single(b => b.name == "Ganymede").flightGlobalsIndex);
+                    bodyOceanicComposition = Sample("Ganymede");
                 }
                 else if (celestialBody.Mass < homeworld.Mass && pressureAtSurface > 140) // if it is smaller than the homeworld and has pressure at least 140kPA
                 {
                     // it is Titan-like, use Titan as a template
-                    bodyOceanicComposition = GetOceanicCompositionForBody(FlightGlobals.Bodies.Single(b => b.name == "Titan").flightGlobalsIndex);
+                    bodyOceanicComposition = Sample("Titan");
                 }
                 else if (pressureAtSurface > 200)
                 {
                     // it is Venus-like/Eve-like, use Eve as a template
-                    bodyOceanicComposition = GetOceanicCompositionForBody(FlightGlobals.Bodies.Single(b => b.name == "Eve").flightGlobalsIndex);
+                    bodyOceanicComposition = Sample("Eve");
                 }
                 else if (celestialBody.Mass > (homeworld.Mass / 2) && celestialBody.Mass < homeworld.Mass && pressureAtSurface < 100) // it's at least half as big as the homeworld and has significant atmosphere
                 {
                     // it is Laythe-like, use Laythe as a template
-                    bodyOceanicComposition = GetOceanicCompositionForBody(FlightGlobals.Bodies.Single(b => b.name == "Laythe").flightGlobalsIndex);
+                    bodyOceanicComposition = Sample("Laythe");
                 }
                 else if (celestialBody.atmosphereContainsOxygen)
                 {
                     // it is Earth-like, use Earth as a template
-                    bodyOceanicComposition = GetOceanicCompositionForBody(FlightGlobals.Bodies.Single(b => b.name == "Earth").flightGlobalsIndex);
+                    bodyOceanicComposition = Sample("Earth");
                 }
                 else
                 {

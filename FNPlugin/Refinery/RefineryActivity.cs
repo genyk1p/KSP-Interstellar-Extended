@@ -1,4 +1,5 @@
-﻿using FNPlugin.Constants;
+﻿using System;
+using FNPlugin.Constants;
 using UnityEngine;
 
 namespace FNPlugin.Refinery
@@ -14,7 +15,8 @@ namespace FNPlugin.Refinery
         public static int valueWidth = 180;
 
         protected Part _part;
-        protected Vessel _vessel;
+        /// <summary>The part's vessel now: a docking or an undocking gives the part another one (upstream kept the one it started on).</summary>
+        protected Vessel _vessel => _resources?.Vessel;
         /// <summary>
         /// Every resource read and request of the activity goes here: the part's vessel when loaded, the background
         /// step's ledger on an unloaded vessel (<see cref="InitializeForBackground"/>).
@@ -37,6 +39,12 @@ namespace FNPlugin.Refinery
         private InterstellarRefineryController _refineryController;
 
         public double CurrentPower => _current_power;
+
+        /// <summary>
+        /// The part of a step's work that what there is (a feed's stock, the room for a product) is enough for, 0..1. Every process
+        /// first finds the least of these shares and then takes its feeds: nothing is spent on what cannot be made.
+        /// </summary>
+        protected static double Share(double has, double needs) => needs > 0 ? Math.Max(0, Math.Min(1, has / needs)) : 1;
 
         /// <summary>Whether the part's menu offers to start this activity now.</summary>
         protected virtual bool OffersToggle => true;
@@ -76,7 +84,6 @@ namespace FNPlugin.Refinery
             _resources.Process = GetType().Name;
             if (controller != null)
                 _resources.Trial = controller.Trial;
-            _vessel = _resources.Vessel;
             _refineryController = controller;
 
             if (Events != null)

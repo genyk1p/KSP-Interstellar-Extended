@@ -64,6 +64,11 @@ namespace FNPlugin.Wasteheat
             public double RadiatorTemperatureK;
             /// <summary>Electricity the fusion reactors' plasma takes at the operating point, MW (made on top of State.ElectricMW).</summary>
             public double PlasmaUpkeepMW;
+            /// <summary>
+            /// The antimatter and metallic hydrogen factories, taken as working: the power they take of what the plant gives at the
+            /// operating point, MW, and the heat they make of it (in State.WasteHeatMW). A free electron laser counts as an emitter.
+            /// </summary>
+            public double FactoryMW, FactoryHeatMW;
             public readonly SortedSet<string> NotCounted = new SortedSet<string>();
         }
 
@@ -189,6 +194,9 @@ namespace FNPlugin.Wasteheat
                         MinimumThrottle = Math.Max(reactor.MinimumThrottle, reactor.ForcedMinimumThrottleRatio),
                         ChargedProducesWasteHeat = reactor.chargedPowerProducesWasteheat,
                         OverheatFill = reactor.hasOverheatEffects ? reactor.overheatThreshHold : 1,
+                        OverheatMultiplier = reactor.overheatMultiplier,
+                        OverheatExponent = reactor.overheatExponent,
+                        MinimumOverheat = reactor.minOverheatModifier,
                         Upkeep = reactor.BackgroundUpkeep()
                     });
                 }
@@ -250,13 +258,30 @@ namespace FNPlugin.Wasteheat
                         spec.Radiators.Add(radiatorSpec);
                 }
 
+            double factoryPower = 0, factoryHeat = 0;
+            foreach (var part in parts)
+            {
+                foreach (var factory in part.FindModulesImplementing<Resources.AntimatterFactory>())
+                {
+                    if (part.FindModuleImplementing<BeamGenerator>() != null) continue;
+                    factory.EditorHeat(out var power1, out var heat1);
+                    factoryPower += power1;
+                    factoryHeat += heat1;
+                }
+                foreach (var factory in part.FindModulesImplementing<Resources.MetallicHydrogenFactory>())
+                {
+                    factory.EditorHeat(out var power1, out var heat1);
+                    factoryPower += power1;
+                    factoryHeat += heat1;
+                }
+            }
+            double FactoryHeat(double electricMW) => factoryPower > 0 ? factoryHeat * Math.Min(1, Math.Max(0, electricMW) / factoryPower) : 0;
+
             result.Spec = spec;
             result.MaximumElectricMW = SteadyStateSolver.MaximumElectricMW(spec);
-            var max = result.MaxState = SteadyStateSolver.Solve(spec, result.MaximumElectricMW);
+            var max = result.MaxState = SteadyStateSolver.Solve(spec, result.MaximumElectricMW, FactoryHeat);
             result.SustainableMW = max.Overheated ? 0 : max.ElectricMW;
-            var threshold = 1.0;
-            foreach (var reactor in spec.Reactors)
-                if (reactor.OverheatFill > 0) threshold = Math.Min(threshold, reactor.OverheatFill);
+            var threshold = SteadyStateSolver.MaximumFill(spec);
             // radiators near their temperature cap (an atmosphere: 1200 K at sea level) shed a few % more at most: that
             // is the radiator limit (in space a fuller bar sheds tens of times more)
             var fullerBarShedsMore = SteadyStateSolver.Radiated(spec, threshold) > 1.10 * SteadyStateSolver.Radiated(spec, max.WasteHeatFill);
@@ -265,7 +290,9 @@ namespace FNPlugin.Wasteheat
                 : max.PlasmaUnsustained || max.ElectricMW + max.ReactorUpkeepMW.Sum() >= 0.98 * max.CapacityMW ? Limit.Plant
                 : Limit.Efficiency;
             result.RequestedElectricMW = Math.Max(0, Math.Min(1, load)) * result.SustainableMW;
-            var state = result.State = SteadyStateSolver.Solve(spec, result.RequestedElectricMW);
+            var state = result.State = SteadyStateSolver.Solve(spec, result.RequestedElectricMW, FactoryHeat);
+            result.FactoryMW = Math.Min(factoryPower, state.ElectricMW);
+            result.FactoryHeatMW = FactoryHeat(state.ElectricMW);
 
             double power = 0, ratio = 0;
             for (var i = 0; i < spec.Reactors.Count; i++)

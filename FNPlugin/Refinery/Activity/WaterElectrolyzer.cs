@@ -110,9 +110,11 @@ namespace FNPlugin.Refinery.Activity
                 //  consume lqdWater before we consume drinking water
                 var waterRequested = _consumptionStorageRatio * _fixedMaxConsumptionWaterRate / _lqdWater.density;
                 var fixedWaterConsumptionRate = _resources.RequestResource(_lqdWater.name, waterRequested) * _lqdWater.density;
-                if (fixedWaterConsumptionRate < _fixedMaxConsumptionWaterRate)
+                // the drinking water only with «overflow», and only what the raw water is short of
+                var stillNeeded = _consumptionStorageRatio * _fixedMaxConsumptionWaterRate - fixedWaterConsumptionRate;
+                if (allowOverflow && stillNeeded > 0)
                 {
-                    var lqdWaterRequested = _consumptionStorageRatio * (_fixedMaxConsumptionWaterRate - fixedWaterConsumptionRate) / _pureWater.density;
+                    var lqdWaterRequested = stillNeeded / _pureWater.density;
                     fixedWaterConsumptionRate += _resources.RequestResource(_pureWater.name, lqdWaterRequested) * _pureWater.density;
                 }
 

@@ -101,7 +101,7 @@ namespace FNPlugin.Resources
 
                 // if abundance does not approximate 1, create one base on celestial body characteristics
                 if (sumOfResourceAbundances < 0.8 || sumOfResourceAbundances > 1.2)
-                    bodyAtmosphericComposition = GenerateCompositionFromCelestialBody(body);
+                    bodyAtmosphericComposition = InPluginNames(GenerateCompositionFromCelestialBody(body));
 
                 // Add rare and isotopes resources
                 Debug.Log("[KSPI]: adding trace resources and isotopess to " + body.name);
@@ -163,7 +163,8 @@ namespace FNPlugin.Resources
                 Debug.Log("[KSPI]: temperature " + homeworld.name + " is " + homeworld.atmosphereTemperatureSeaLevel + " K");
 
                 // determine if the planet is a gas planet
-                if (body.Mass > homeworld.Mass * 10 && pressureAtSurface >= 1000)
+                // fork: or by its air, hydrogen and helium under 5 g/mol (upstream: the mass alone — a giant of 7.8 Kerbins got the air of a rocky world)
+                if ((body.Mass > homeworld.Mass * 10 || body.atmosphereMolarMass > 0 && body.atmosphereMolarMass < 0.005) && pressureAtSurface >= 1000)
                 {
                     // Check if the planet  hot gas planet
                     if (body.Mass < homeworld.Mass * 25 && body.atmosphereTemperatureSeaLevel > 700) // Higher than 700 K
@@ -283,6 +284,30 @@ namespace FNPlugin.Resources
             return new Dictionary<string, AtmosphericResource>();
         }
 
+        /// <summary>
+        /// Fork: a body without a table of its own takes the air of the one it is like, and the tables name the noble gases ArgonGas, XenonGas…
+        /// where the extractor asks for the liquids (WarpPlugin.cfg): on such a body there was argon in the spectrometer and none in the
+        /// factory. A body with its own table gets the other name by GenerateCompositionFromResourceAbundances.
+        /// </summary>
+        private static Dictionary<string, AtmosphericResource> InPluginNames(Dictionary<string, AtmosphericResource> sample)
+        {
+            var names = new Dictionary<string, string>
+            {
+                { "ArgonGas", ResourceSettings.Config.ArgonLqd }, { "NeonGas", ResourceSettings.Config.NeonLqd },
+                { "KryptonGas", ResourceSettings.Config.KryptonLqd }, { "XenonGas", ResourceSettings.Config.XenonLqd },
+                { "Helium", ResourceSettings.Config.Helium4Lqd }
+            };
+            var named = new Dictionary<string, AtmosphericResource>();
+            foreach (var entry in sample)
+            {
+                if (!names.TryGetValue(entry.Key, out var name) || name == entry.Key || sample.ContainsKey(name))
+                    named[entry.Key] = entry.Value;
+                else
+                    named[name] = new AtmosphericResource(name, entry.Value.ResourceAbundance, entry.Value.DisplayName);
+            }
+            return named;
+        }
+
         private static void GenerateCompositionFromResourceAbundances(CelestialBody body, Dictionary<string, AtmosphericResource> bodyComposition)
         {
             try
@@ -341,6 +366,10 @@ namespace FNPlugin.Resources
                 Debug.LogWarning("[KSPI]: AddMissingResource : Failed to find resource definition for '" + resourceName + "'");
                 return;
             }
+
+            // fork: not a gas: DeepSky's «Mill Power» is the wind for its windmills
+            if (definition.density <= 0 || definition.name == "MillPower")
+                return;
 
             // skip it already registered or used as a Synonym
             if (bodyComposition.Values.Any(m => m.ResourceName == definition.name || m.DisplayName == definition.displayName || m.Synonyms.Contains(definition.name)))
@@ -539,8 +568,9 @@ namespace FNPlugin.Resources
             if (resource.ResourceAbundance <= 0) return;
 
 
-            if (atmosphericResourcesByName.TryGetValue(outputResourceName, out existingResource))
-                atmosphericResourcesByName.Remove(existingResource.ResourceName);
+            // fork: the record it was found by goes too (argon as a gas and as a liquid were both in the spectrometer)
+            foreach (var name in variantNames.Concat(new[] { outputResourceName }))
+                atmosphericResourcesByName.Remove(name);
             atmosphericResourcesByName.Add(resource.ResourceName, resource);
         }
 

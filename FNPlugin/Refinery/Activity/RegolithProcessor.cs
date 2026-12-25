@@ -135,12 +135,6 @@ namespace FNPlugin.Refinery.Activity
         // deuterium/hydrogen: 13 ppm source https://www.researchgate.net/publication/234236795_Deuterium_content_of_lunar_material/link/5444faa20cf2e6f0c0fbff43/download
         protected double dDeuteriumMassByFraction = 0.000004355; // based on a measurement of 13 ppm of hydrogen beeing deuterium (13 ppm * 0.335 = 0.000004355)
 
-        private double GetTotalExtractedPerSecond()
-        {
-            var collectorsList = _vessel.FindPartModulesImplementing<RegolithCollector>(); // add any atmo intake localPart on the vessel to our list
-            return collectorsList.Where(m => m.bIsEnabled).Sum(m => m.resourceProduction);
-        }
-
         public override void UpdateFrame(double rateMultiplier, double powerFraction, double productionModifier, bool allowOverflow, double fixedDeltaTime, bool isStartup = false)
         {
             _effectiveMaxPower = PowerRequirements * productionModifier;
@@ -186,14 +180,8 @@ namespace FNPlugin.Refinery.Activity
             dSpareRoomWaterMass = partsThatContainWater.Sum(r => r.maxAmount - r.amount) * _dWaterDensity;
 
             // this should determine how much resource this process can consume
-            var dFixedMaxRegolithConsumptionRate = _current_rate * fixedDeltaTime * _dRegolithDensity;
-
-            // determine the amount of regolith collected
-            var availableRegolithExtractionMassFixed = GetTotalExtractedPerSecond() * _dRegolithDensity * fixedDeltaTime;
-
-            var dRegolithConsumptionRatio = dFixedMaxRegolithConsumptionRate > 0
-                ? Math.Min(dFixedMaxRegolithConsumptionRate, Math.Max(availableRegolithExtractionMassFixed, dAvailableRegolithMass)) / dFixedMaxRegolithConsumptionRate
-                : 0;
+            // (upstream added the drills' whole flow to it, which is in the tanks already: products of nothing, past the power slider)
+            var dRegolithConsumptionRatio = Share(dAvailableRegolithMass, _current_rate * fixedDeltaTime);
 
             _dFixedConsumptionRate = _current_rate * fixedDeltaTime * dRegolithConsumptionRatio;
 
@@ -244,9 +232,7 @@ namespace FNPlugin.Refinery.Activity
                 _dConsumptionStorageRatio =  allowOverflow ? ratios.Max(m => m) : ratios.Min(m => m);
 
                 // this consumes the resource
-                var fixedCollectedRegolith = _resources.RequestResource(_strRegolithResourceName, _dConsumptionStorageRatio * _dFixedConsumptionRate / _dRegolithDensity, ResourceFlowMode.STACK_PRIORITY_SEARCH) * _dRegolithDensity;
-
-                _fixedRegolithConsumptionRate = Math.Max(fixedCollectedRegolith, availableRegolithExtractionMassFixed);
+                _fixedRegolithConsumptionRate = _resources.RequestResource(_strRegolithResourceName, _dConsumptionStorageRatio * _dFixedConsumptionRate / _dRegolithDensity, ResourceFlowMode.STACK_PRIORITY_SEARCH) * _dRegolithDensity;
 
                 _regolithConsumptionRate = _fixedRegolithConsumptionRate / fixedDeltaTime;
 
@@ -274,6 +260,7 @@ namespace FNPlugin.Refinery.Activity
             else
             {
                 _fixedRegolithConsumptionRate = 0;
+                _regolithConsumptionRate = 0;
                 _dHydrogenProductionRate = 0;
                 _dDeuteriumProductionRate = 0;
                 _dLiquidHelium3ProductionRate = 0;

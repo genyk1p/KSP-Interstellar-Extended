@@ -97,7 +97,7 @@ namespace FNPlugin.Refinery.Activity
             _current_rate = CurrentPower / EnergyPerTon;
 
             // determine the amount of liquid processed every frame
-            _availableIntakeLiquidMass = GetTotalLiquidScoopedPerSecond() * _intakeLiquidDefinition.density;
+            _availableIntakeLiquidMass = GetTotalLiquidScoopedPerSecond() * _intakeLiquidDefinition.density * timeDifference;
 
             // this should determine how much resource this process can consume
             var fixedMaxLiquidConsumptionRate = _current_rate * timeDifference * _intakeLiquidDefinition.density;
@@ -107,11 +107,14 @@ namespace FNPlugin.Refinery.Activity
             if (shortage > 0)
                 _availableIntakeLiquidMass += _resources.RequestResource(_intakeLiquidDefinition.id, shortage, ResourceFlowMode.ALL_VESSEL);
 
-            var liquidConsumptionRatio = offlineCollecting ? 1
-                    : fixedMaxLiquidConsumptionRate > 0
-                    ? Math.Min(fixedMaxLiquidConsumptionRate, _availableIntakeLiquidMass) / fixedMaxLiquidConsumptionRate : 0;
+            // a vessel just loaded does not yet know how deep its parts sit: one that floats had the sea around it all that time
+            var liquidConsumptionRatio = offlineCollecting && _vessel != null && _vessel.Splashed ? 1 : fixedMaxLiquidConsumptionRate > 0
+                ? Math.Min(fixedMaxLiquidConsumptionRate, _availableIntakeLiquidMass) / fixedMaxLiquidConsumptionRate : 0;
 
             fixedConsumptionRate = _current_rate * timeDifference * liquidConsumptionRatio;
+
+            if (offlineCollecting && fixedConsumptionRate > 0)
+                ScreenMessages.PostScreenMessage(Localizer.Format("#LOC_KSPIE_SeawaterExtract_Postmsg1", _intakeLiquidDefinition.name, timeDifference.ToString("F0"), fixedConsumptionRate.ToString("F2")), 60.0f, ScreenMessageStyle.UPPER_CENTER);//"The ocean extractor processed " +  + " for " +  + " seconds, processing " +  + " units in total."
 
             if (fixedConsumptionRate <= 0) return;
 
@@ -144,12 +147,6 @@ namespace FNPlugin.Refinery.Activity
 
                 // calculate the consumption rate of the intake liquid
                 _intakeLqdConsumptionRate = (currentResourceRatio * fixedConsumptionRate / _intakeLiquidDefinition.density) / timeDifference * _intakeLiquidDefinition.density;
-
-                if (offlineCollecting) // if collecting offline, multiply by the elapsed time
-                {
-                    _intakeLqdConsumptionRate = fixedConsumptionRate * timeDifference;
-                    ScreenMessages.PostScreenMessage(Localizer.Format("#LOC_KSPIE_SeawaterExtract_Postmsg1", _intakeLiquidDefinition.name, timeDifference.ToString("F0"), _intakeLqdConsumptionRate.ToString("F2")), 60.0f, ScreenMessageStyle.UPPER_CENTER);//"The ocean extractor processed " +  + " for " +  + " seconds, processing " +  + " units in total."
-                }
 
                 // calculate the rate of production
                 var currentResourceTempProductionRate = _intakeLqdConsumptionRate * resource.ResourceAbundance;

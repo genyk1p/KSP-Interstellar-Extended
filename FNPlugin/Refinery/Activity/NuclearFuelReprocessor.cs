@@ -57,7 +57,7 @@ namespace FNPlugin.Refinery.Activity
             _remainingToReprocess = nuclearReactors.Sum(nfr => nfr.WasteToReprocess);
             _fixedCurrentRate = enumActinidesChange;
             _current_rate = _fixedCurrentRate / fixedDeltaTime;
-            _remainingSeconds = _remainingToReprocess / _fixedCurrentRate/ fixedDeltaTime;
+            _remainingSeconds = _current_rate > 0 ? _remainingToReprocess / _current_rate : 0;
             _status = _fixedCurrentRate > 0 ? Localizer.Format("#LOC_KSPIE_NuclearFuelReprocessor_statu1") : _remainingToReprocess > 0 ? Localizer.Format("#LOC_KSPIE_NuclearFuelReprocessor_statu2") : Localizer.Format("#LOC_KSPIE_NuclearFuelReprocessor_statu3");//"Online""Power Deprived""No Fuel To Reprocess"
         }
 
@@ -73,7 +73,7 @@ namespace FNPlugin.Refinery.Activity
             {
                 int hours = (int) (_remainingSeconds / 3600);
                 int minutes = (int) ((_remainingSeconds - hours*3600)/60);
-                int secs = (hours * 60 + minutes) % ((int)(_remainingSeconds / 60));
+                int secs = (int) (_remainingSeconds % 60);
                 GUILayout.Label(Localizer.Format("#LOC_KSPIE_NuclearFuelReprocessor_TimeRemaining"), _bold_label, GUILayout.Width(labelWidth));//"Time Remaining"
                 GUILayout.Label(hours + " " + Localizer.Format("#LOC_KSPIE_NuclearFuelReprocessor_hoursLabel") + " " + minutes + " " + Localizer.Format("#LOC_KSPIE_NuclearFuelReprocessor_minutesLabel") + " " + secs + " " + Localizer.Format("#LOC_KSPIE_NuclearFuelReprocessor_secondsLabel"), _value_label, GUILayout.Width(valueWidth));//hours""minutes""seconds
             }

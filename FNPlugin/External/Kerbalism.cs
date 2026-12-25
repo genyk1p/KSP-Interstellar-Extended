@@ -24,7 +24,7 @@ namespace FNPlugin
 
                 Debug.Log("[KSPI]: Found " + loadedAssembly.name + " Assembly");
 
-                var kerbalismAssembly = loadedAssembly.assembly;
+                var kerbalismAssembly = Assembly = loadedAssembly.assembly;
 
                 AssemblyName assemblyName = kerbalismAssembly.GetName();
 
@@ -69,6 +69,9 @@ namespace FNPlugin
         }
 
         public static bool IsLoaded { get; }
+
+        /// <summary>Kerbalism's own assembly (not its bootstrap); null — not installed.</summary>
+        public static Assembly Assembly { get; }
 
         public static bool HasRadiationFixes => versionMajor >= 3 && versionMinor >= 1;
 

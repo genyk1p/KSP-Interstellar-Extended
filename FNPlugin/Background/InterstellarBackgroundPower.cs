@@ -25,10 +25,11 @@ namespace FNPlugin.Background
     /// to their catch-up, errors) go to KSP.log once each.
     ///
     /// Electricity (Core/StepPlan, Core/PowerAllocation): the electric beamed power receivers' megajoules first (free),
-    /// then the reactors; the battery charge (ElectricCharge for the rest of the vessel, measured by ElectricDemand) is
-    /// served before the consumers, the consumers by KSPIE priority and smallest request first; what the generators
-    /// cannot give, the consumers that take ElectricCharge on a loaded vessel take from the battery down to
-    /// BackgroundConsumers.BatteryFloor.
+    /// then the reactors; the battery charge (ElectricCharge for the rest of the vessel: ElectricDemand, by Kerbalism's account)
+    /// is served before the consumers, the consumers by KSPIE priority and smallest request first; what the generators
+    /// cannot give, the consumers that take ElectricCharge on a loaded vessel take from what the solar panels and the like make
+    /// beyond the vessel's needs and from the battery down to BackgroundConsumers.BatteryFloor. What the generators make of the
+    /// reactors' minimum power unasked goes to the battery, as on a loaded vessel.
     /// A vessel whose power the model does not know completely (BackgroundSnapshot.VesselReading.PowerIncomplete) and
     /// that has consumers, or that has a consumer the model can neither run nor bill, keeps its whole plant on the
     /// modules' own catch-up, as without the model — so does a vessel whose consumer throws in a step, from that step
@@ -59,6 +60,8 @@ namespace FNPlugin.Background
             public string LastContainmentError;
             public double LastStepTime = double.NaN;
             public ElectricDemand Demand = new ElectricDemand();
+            /// <summary>The light of the step before, a share (Kerbalism's); 0 — not known.</summary>
+            public double Sunlight;
             public string LastCondition = "";
             public string LastError;
             /// <summary>The time of the first of the failed steps in a row with <see cref="LastError"/>.</summary>
@@ -163,6 +166,8 @@ namespace FNPlugin.Background
                     + (leaveAll ?? "the vessel's power is not known completely"));
                 tanks.Clear();
             }
+            foreach (var stock in reading.SilentGenerators)
+                stock.SetValue("generatorIsActive", "False", true);
             run.Tanks = tanks;
             run.Consumers = consumers.Consumers;
             run.Reading = reading;
@@ -172,6 +177,8 @@ namespace FNPlugin.Background
             List<KeyValuePair<string, double>> requests, double elapsed, double now)
         {
             var reading = run.Reading;
+            // the capacities, the fuel and the poisons of the reactors as they are now
+            var missingFuel = reading.BeginStep(available, elapsed);
             var spec = reading.Spec;
             var consumers = run.Consumers;
             var reactorCount = spec.Reactors.Count;
@@ -232,19 +239,21 @@ namespace FNPlugin.Background
 
             var rates = new Dictionary<string, double>();
             var state = default(SteadyState);
-            var reactorScale = new double[reactorCount];
             var megajoules = new double[reactorCount];
+            var inside = new List<InsideChange>();
             string limitingFuel = null;
             var requestedEcPerSecond = 0.0;
             var electricMW = 0.0;
+            var spareMW = 0.0;
             var breedingScale = 1.0;
             var plan = default(StepPlan.Plan);
             PowerAllocation.Result allocation;
             var hasPlant = reactorCount > 0 || receivers.Any(r => !r.Thermal);
+            var account = KerbalismAccount.Consumption(v, ElectricCharge, Broker, ref run.Sunlight);
+            requestedEcPerSecond = run.Demand.Request(electricAmount, electricCapacity, elapsed, account.Now, account.Dark);
 
             if (hasPlant)
             {
-                requestedEcPerSecond = run.Demand.Request(electricAmount, electricCapacity, elapsed);
                 var electricChargeMW = (requestedEcPerSecond + containmentEc) / GameConstants.ecPerMJ;
                 // the transmitter and the factories ask for slider × min(capacity, stable supply) on a loaded vessel
                 if (!freePower)
@@ -253,19 +262,17 @@ namespace FNPlugin.Background
 
                 if (reactorCount > 0)
                 {
-                    state = SteadyStateSolver.Solve(spec, plan.ReactorRequestMW, plan.ReactorExtraHeat);
+                    // a reactor whose fuel ends in this step, or has ended, leaves its share of the demand to the others
+                    state = PlantFuel.Solve(spec, () => SteadyStateSolver.Solve(spec, plan.ReactorRequestMW, plan.ReactorExtraHeat),
+                        (r, fuel) => BackgroundSnapshot.VesselReading.Stock(reading.ReactorParts[r], fuel, available), elapsed,
+                        CheatOptions.InfinitePropellant, out limitingFuel);
+                    limitingFuel = limitingFuel ?? missingFuel;
                     for (var r = 0; r < reactorCount; r++)
                         megajoules[r] = SteadyStateSolver.ReactorMegajoulesPerSecond(spec, state, r);
-                    limitingFuel = FuelScale(reading, available, megajoules, elapsed, reactorScale);
-                    // each generator makes its output for its reactor's share of the step; each plasma takes its upkeep for
-                    // its own reactor's share (a fusion reactor short of fuel needs no upkeep, one with fuel still does
-                    // when the reactor beside it runs out)
-                    var grossMW = 0.0;
-                    for (var g = 0; g < spec.Generators.Count; g++)
-                        grossMW += state.GeneratorGrossMW[g] * reactorScale[spec.Generators[g].Reactor];
-                    electricMW = Math.Max(0, grossMW - UpkeepMW(state, reactorScale));
+                    electricMW = state.ElectricMW;
+                    spareMW = state.SpareElectricMW;
                     context.WasteHeatFill = state.WasteHeatFill;
-                    ReactorRates(reading, rates, available, megajoules, reactorScale, elapsed, out breedingScale);
+                    ReactorRates(reading, rates, inside, available, megajoules, elapsed, out breedingScale);
                 }
 
                 allocation = PowerAllocation.Allocate(plan.SupplyMW(electricMW), electricChargeMW, freePower ? new List<ConsumerDemand>() : demands);
@@ -274,15 +281,15 @@ namespace FNPlugin.Background
                 allocation = PowerAllocation.Allocate(0, 0, demands);
 
             // What the generators cannot give, the consumers that take ElectricCharge on a loaded vessel (the refinery,
-            // small drills, the antimatter collector) take from the battery — here only down to the floor, so that life
-            // support and probe cores keep their charge. Kerbalism's solar panels and the like refill it between steps.
+            // small drills, the antimatter collector) take from what the rest of the vessel makes beyond its needs (solar
+            // panels) and from the battery — here only down to the floor, so that life support and probe cores keep their charge.
             var batteryDrawnMW = 0.0;
             if (!freePower && consumers.Count > 0)
             {
-                var batteryMW = Math.Max(0, electricAmount - BackgroundConsumers.BatteryFloor * electricCapacity) / elapsed / GameConstants.ecPerMJ;
+                var batteryMW = run.Demand.ForConsumers(electricAmount, electricCapacity, elapsed, BackgroundConsumers.BatteryFloor) / GameConstants.ecPerMJ;
                 batteryDrawnMW = PowerAllocation.TopUpFromBattery(allocation, demands, batteryMW);
             }
-            var electricChargeNetMW = allocation.ElectricChargeMW - batteryDrawnMW;
+            var electricChargeNetMW = allocation.ElectricChargeMW + spareMW - batteryDrawnMW;
             if (electricChargeNetMW != 0)
                 Add(rates, ElectricCharge, electricChargeNetMW * GameConstants.ecPerMJ);
             if (containmentEc > 0)
@@ -299,6 +306,12 @@ namespace FNPlugin.Background
                 afterReactors.TryGetValue(rate.Key, out var amount);
                 afterReactors[rate.Key] = Math.Max(0, amount + rate.Value * elapsed);
             }
+            foreach (var change in inside)
+                if (change.Tank.flowState)
+                {
+                    afterReactors.TryGetValue(change.Tank.resourceName, out var amount);
+                    afterReactors[change.Tank.resourceName] = Math.Max(0, amount + change.Units);
+                }
             var ledger = new ResourceLedger(afterReactors, reading.Capacity);
             context.Ledger = ledger;
             var consumersMW = 0.0;
@@ -333,17 +346,21 @@ namespace FNPlugin.Background
                 if (change.Value != 0)
                     Add(rates, change.Key, change.Value / elapsed);
 
-            var scale = reactorCount > 0 ? reactorScale.Min() : 1;
+            var scale = reactorCount > 0 ? spec.Reactors.Min(r => r.FuelShare) : 1;
             foreach (var rate in rates)
                 if (double.IsNaN(rate.Value) || double.IsInfinity(rate.Value))
                     throw new InvalidOperationException("background rate of " + rate.Key + " is " + rate.Value
                         + " (requested " + requestedEcPerSecond + " EC/s, fuel scale " + scale + ")");
+            foreach (var change in inside)
+                if (double.IsNaN(change.Units) || double.IsInfinity(change.Units))
+                    throw new InvalidOperationException("background change of " + change.Tank.resourceName + " inside a reactor is " + change.Units);
 
             // --- conditions worth a line in KSP.log, once per change
             var condition = reactorCount == 0 ? ""
                 : state.Overheated ? "overheated: the radiators cannot cool even the minimum power with the plasma upkeep (thermal receivers: what is asked); the model stops the plant (in the game it runs hot and radiators that can radiate explode)"
                 : state.PlasmaUnsustained ? "plasma not sustained: the generators cannot feed the fusion reactors' plasma upkeep; the model stops the plant (in the game the plasma fades)"
-                : limitingFuel != null && scale < 1 ? "out of " + limitingFuel
+                : limitingFuel != null ? "out of " + limitingFuel
+                : scale <= 0 ? "a reactor stands: its salt is full of actinides"
                 : state.HeatLimited ? "radiators limit the power" : "";
             if (condition != run.LastCondition)
             {
@@ -369,11 +386,12 @@ namespace FNPlugin.Background
                 info.SetValue("bgHeatLimited", state.HeatLimited.ToString(), true);
                 info.SetValue("bgOverheated", state.Overheated.ToString(), true);
                 info.SetValue("bgPlasmaUnsustained", state.PlasmaUnsustained.ToString(), true);
-                info.SetValue("bgPlasmaUpkeepMW", BackgroundSnapshot.Number(UpkeepMW(state, reactorScale)), true);
+                info.SetValue("bgPlasmaUpkeepMW", BackgroundSnapshot.Number(state.ReactorUpkeepMW.Sum()), true);
+                info.SetValue("bgSpareMW", BackgroundSnapshot.Number(spareMW), true);
                 info.SetValue("bgFuelScale", BackgroundSnapshot.Number(scale), true);
                 info.SetValue("bgBreedingScale", BackgroundSnapshot.Number(breedingScale), true);
             }
-            if (hasPlant)
+            if (hasPlant || consumers.Count > 0)
                 info.SetValue("bgConsumptionEc", BackgroundSnapshot.Number(run.Demand.ConsumptionPerSecond), true);
             info.SetValue("bgCondition", condition, true);
 
@@ -399,13 +417,22 @@ namespace FNPlugin.Background
                 var node = reading.ReactorNodes[r];
                 if (node == null) continue;
                 node.SetValue(BackgroundSnapshot.ReactorLastActiveTime, nowText, true);
-                var ratio = state.ReactorPowerRatio[r] * reactorScale[r];
+                var ratio = state.ReactorPowerRatio[r];
                 node.SetValue(BackgroundSnapshot.PowerRatioNow, BackgroundSnapshot.Number(ratio), true);
                 node.SetValue(BackgroundSnapshot.ThermalMWNow, BackgroundSnapshot.Number(ratio * spec.Reactors[r].ThermalMW), true);
                 node.SetValue(BackgroundSnapshot.ChargedMWNow, BackgroundSnapshot.Number(ratio * spec.Reactors[r].ChargedMW), true);
-                node.SetValue(BackgroundSnapshot.UpkeepMWNow, BackgroundSnapshot.Number(state.ReactorUpkeepMW[r] * reactorScale[r]), true);
+                node.SetValue(BackgroundSnapshot.UpkeepMWNow, BackgroundSnapshot.Number(state.ReactorUpkeepMW[r]), true);
                 node.SetValue(BackgroundSnapshot.PowerTime, nowText, true);
+                // the tritium breeding Kerbalism runs itself follows this resource: at the power of the step, none without room
+                var breeder = reading.ReactorParts[r].resources.FirstOrDefault(p => p.resourceName == BackgroundSnapshot.BreederResource);
+                // a snapshot of an older version does not say how much it breeds: the rate the ship was left with stays
+                if (breeder == null || !node.HasValue(BackgroundSnapshot.BreederPerMJ)) continue;
+                var lithium = HasRoom(reading, available, ResourceSettings.Config.TritiumGas) ? megajoules[r] * reading.ReactorSteps[r].BreederPerMJ : 0;
+                breeder.maxAmount = lithium;
+                breeder.amount = lithium;
             }
+            foreach (var change in inside)
+                change.Tank.amount = Math.Max(0, Math.Min(change.Tank.maxAmount, change.Tank.amount + change.Units));
             foreach (var consumer in ran)
                 consumer.Commit(context, nowText);
             foreach (var pair in billed)
@@ -426,9 +453,8 @@ namespace FNPlugin.Background
             run.PreviousElapsed = elapsed;
 
             // the battery change is measured against what we made minus what the KSPIE consumers and the tanks took from it
-            if (hasPlant)
-                run.Demand.Produced(electricAmount, allocation.ElectricChargeMW * GameConstants.ecPerMJ, elapsed,
-                    batteryDrawnMW * GameConstants.ecPerMJ + containmentEc, containmentEc);
+            run.Demand.Produced(electricAmount, (allocation.ElectricChargeMW + spareMW) * GameConstants.ecPerMJ, elapsed,
+                batteryDrawnMW * GameConstants.ecPerMJ + containmentEc, containmentEc);
             foreach (var rate in rates)
                 if (rate.Value != 0)
                     requests.Add(rate);
@@ -498,63 +524,43 @@ namespace FNPlugin.Background
             run.Tanks = new List<BackgroundContainment.Tank>();
         }
 
-        /// <summary>
-        /// Share of its power every reactor can burn fuel for in this step (reactorScale, 0..1); returns the fuel that
-        /// limited, if any.
-        /// </summary>
-        private static string FuelScale(BackgroundSnapshot.VesselReading reading, Dictionary<string, double> available,
-            double[] megajoules, double elapsed, double[] reactorScale)
+        /// <summary>A change of a reactor's own tank in the step, units: written into the snapshot at the commit (Kerbalism spreads its changes over the whole vessel).</summary>
+        private struct InsideChange
         {
-            var spec = reading.Spec;
-            var reactorCount = spec.Reactors.Count;
-            var infiniteFuel = CheatOptions.InfinitePropellant;
-            string limitingFuel = null;
-
-            // A fuel KSPIE keeps inside the reactor (consumeGlobal = false) is a manual refuel in the game: a reactor
-            // whose own store is empty stops even with full cargo tanks (Kerbalism still takes that fuel from the
-            // whole vessel while the reactor runs).
-            for (var r = 0; r < reactorCount; r++)
-            {
-                reactorScale[r] = 1;
-                if (infiniteFuel) continue;
-                foreach (var local in reading.ReactorLocalFuels[r])
-                    if (OwnAmount(reading.ReactorParts[r], local) <= 1e-9)
-                    {
-                        reactorScale[r] = 0;
-                        limitingFuel = local + " inside the reactor";
-                    }
-            }
-            if (infiniteFuel)
-                return null;
-
-            // The vessel's stock of a fuel is shared by the reactors burning it, in proportion to their need; each
-            // reactor is then limited by its own scarcest fuel (an empty pebble bed does not stop a molten salt reactor).
-            var fuelNeeded = new Dictionary<string, double>();
-            for (var r = 0; r < reactorCount; r++)
-                if (reactorScale[r] > 0)
-                    foreach (var fuel in spec.Reactors[r].Fuels)
-                        Add(fuelNeeded, fuel.Resource, megajoules[r] * fuel.UnitsPerMJ * elapsed);
-            for (var r = 0; r < reactorCount; r++)
-            {
-                if (reactorScale[r] <= 0) continue;
-                foreach (var fuel in spec.Reactors[r].Fuels)
-                {
-                    if (!fuelNeeded.TryGetValue(fuel.Resource, out var need) || need <= 0) continue;
-                    available.TryGetValue(fuel.Resource, out var amount);
-                    var share = Math.Min(1, Math.Max(0, amount) / need);
-                    if (share < reactorScale[r])
-                    {
-                        reactorScale[r] = share;
-                        limitingFuel = fuel.Resource;
-                    }
-                }
-            }
-            return limitingFuel;
+            public ProtoPartResourceSnapshot Tank;
+            public double Units;
         }
 
-        /// <summary>Fuel, fission products and tritium breeding of the reactors, units per second, added to <paramref name="rates"/>.</summary>
-        private static void ReactorRates(BackgroundSnapshot.VesselReading reading, Dictionary<string, double> rates,
-            Dictionary<string, double> available, double[] megajoules, double[] reactorScale, double elapsed, out double breedingScale)
+        /// <summary>
+        /// <paramref name="units"/> of a resource KSPIE keeps inside the reactor (consumeGlobal, produceGlobal = false): from or into the
+        /// tanks of its part, open or closed. What has no room there is lost (InterstellarReactor.ProduceReactorProduct).
+        /// </summary>
+        private static void ChangeInside(ProtoPartSnapshot part, List<InsideChange> inside, string resource, double units)
+        {
+            foreach (var tank in part.resources)
+            {
+                if (tank.resourceName != resource || units == 0) continue;
+                var taken = inside.Where(c => ReferenceEquals(c.Tank, tank)).Sum(c => c.Units);
+                var change = units < 0 ? Math.Max(units, -(tank.amount + taken)) : Math.Min(units, tank.maxAmount - tank.amount - taken);
+                if (units < 0 ? change >= 0 : change <= 0) continue;
+                inside.Add(new InsideChange { Tank = tank, Units = change });
+                units -= change;
+            }
+        }
+
+        private static bool HasRoom(BackgroundSnapshot.VesselReading reading, Dictionary<string, double> available, string resource)
+        {
+            reading.Capacity.TryGetValue(resource, out var capacity);
+            available.TryGetValue(resource, out var amount);
+            return capacity - amount > 1e-9 * capacity;
+        }
+
+        /// <summary>
+        /// Fuel, fission products and tritium breeding of the reactors, units per second, added to <paramref name="rates"/>; what KSPIE
+        /// keeps inside a reactor goes to <paramref name="inside"/>, units of the step.
+        /// </summary>
+        private static void ReactorRates(BackgroundSnapshot.VesselReading reading, Dictionary<string, double> rates, List<InsideChange> inside,
+            Dictionary<string, double> available, double[] megajoules, double elapsed, out double breedingScale)
         {
             var spec = reading.Spec;
             var infiniteFuel = CheatOptions.InfinitePropellant;
@@ -562,19 +568,19 @@ namespace FNPlugin.Background
             var breedingMade = new Dictionary<string, double>();
             for (var r = 0; r < spec.Reactors.Count; r++)
             {
-                var power = megajoules[r] * reactorScale[r];
+                var power = megajoules[r];
                 var reactor = spec.Reactors[r];
                 if (!infiniteFuel)
                     foreach (var fuel in reactor.Fuels)
-                        Add(rates, fuel.Resource, -power * fuel.UnitsPerMJ);
+                        if (fuel.Own)
+                            ChangeInside(reading.ReactorParts[r], inside, fuel.Resource, -power * fuel.UnitsPerMJ * elapsed);
+                        else
+                            Add(rates, fuel.Resource, -power * fuel.UnitsPerMJ);
                 foreach (var product in reactor.Products)
-                {
-                    // a product KSPIE keeps inside the reactor (produceGlobal = false) is lost when the reactor has
-                    // no store for it or the store is full (ProduceReactorProduct); Kerbalism may put it in any tank
-                    if (reading.ReactorLocalProducts[r].Contains(product.Resource) && OwnRoom(reading.ReactorParts[r], product.Resource) <= 1e-9)
-                        continue;
-                    Add(rates, product.Resource, power * product.UnitsPerMJ);
-                }
+                    if (product.Own)
+                        ChangeInside(reading.ReactorParts[r], inside, product.Resource, power * product.UnitsPerMJ * elapsed);
+                    else
+                        Add(rates, product.Resource, power * product.UnitsPerMJ);
                 foreach (var input in reactor.BreedingInputs)
                     Add(breedingNeeded, input.Resource, power * input.UnitsPerMJ);
                 foreach (var output in reactor.BreedingOutputs)
@@ -604,21 +610,6 @@ namespace FNPlugin.Background
             foreach (var made in breedingMade)
                 Add(rates, made.Key, made.Value * breedingScale);
         }
-
-        /// <summary>The plasma upkeep the generators fed in this step, MW (a reactor short of fuel runs, and needs it, for its share of the step).</summary>
-        private static double UpkeepMW(SteadyState state, double[] reactorScale)
-        {
-            var total = 0.0;
-            for (var r = 0; r < state.ReactorUpkeepMW.Length; r++)
-                total += state.ReactorUpkeepMW[r] * reactorScale[r];
-            return total;
-        }
-
-        private static double OwnAmount(ProtoPartSnapshot part, string resource) =>
-            part.resources.Where(p => p.resourceName == resource).Sum(p => p.amount);
-
-        private static double OwnRoom(ProtoPartSnapshot part, string resource) =>
-            part.resources.Where(p => p.resourceName == resource).Sum(p => p.maxAmount - p.amount);
 
         private static void Add(Dictionary<string, double> rates, string resource, double rate)
         {

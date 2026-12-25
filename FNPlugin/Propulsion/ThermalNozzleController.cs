@@ -1222,6 +1222,10 @@ namespace FNPlugin.Propulsion
                 // update timewarp propellant
                 if (timewarpEngine != null)
                 {
+                    // fork: what the new propellant has no use for is wiped (a hydrogen mode after hydrolox went on burning the oxidizer)
+                    timewarpEngine.propellant1 = timewarpEngine.propellant2 = timewarpEngine.propellant3 = timewarpEngine.propellant4 = null;
+                    timewarpEngine.ratio1 = timewarpEngine.ratio2 = timewarpEngine.ratio3 = timewarpEngine.ratio4 = 0;
+
                     if (_listOfPropellants.Count > 0)
                     {
                         timewarpEngine.propellant1 = _listOfPropellants[0].name;

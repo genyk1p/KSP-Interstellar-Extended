@@ -4,15 +4,19 @@ namespace FNPlugin.Background.Core
 {
     /// <summary>
     /// Electric power an unloaded vessel needs from its KSPIE generators in one background step.
-    /// Kerbalism runs the rest of the vessel (life support, probe cores, antennas, solar panels) in the same step
-    /// and does not tell its consumption to a background module, so it is measured from the battery: what the
-    /// vessel lost between two steps beyond what we produced is the rest of the vessel's net consumption
+    /// Kerbalism runs the rest of the vessel (life support, probe cores, antennas, solar panels) in the same step. What it
+    /// took and made in the step before is in Kerbalism's own account of the vessel (KerbalismAccount), and that is the
+    /// consumption. Without the account (the first step after the game loads, another Kerbalism) it is measured from the
+    /// battery: what the vessel lost between two steps beyond what we produced is the rest of the vessel's net consumption
     /// (negative when solar panels produce more than the vessel uses).
     /// The battery is held just below full: on a full battery the excess is thrown away by Kerbalism and the
     /// battery change no longer shows the consumption.
     /// When Kerbalism clipped the battery at empty or full, the change only bounds the consumption from below or
     /// from above. The bounds are kept and the estimate bisects between them (or overshoots the one bound known so
     /// far, ×4 up / ×½ down), so that within a few steps a step ends inside the battery and measures the consumption exactly.
+    /// A battery that ran empty is asked at once for the most the vessel was ever seen to take, or ×4: after dark a step is hours long,
+    /// climbing from zero again would leave a crewed base without power for days. So it is with the account too: Kerbalism enters the
+    /// processes it had to cut for want of charge cut, not as they would run.
     /// That matters when the battery is small against consumption × step: otherwise the estimate would alternate
     /// between an empty battery (consumers starving) and a full one (fuel burnt for thrown-away electricity).
     /// Create a new instance whenever the vessel's snapshot changes (load, unload, game load): a measurement
@@ -31,6 +35,8 @@ namespace FNPlugin.Background.Core
         private double _lastRequest;
         private double _lowerBound = double.NegativeInfinity;
         private double _upperBound = double.PositiveInfinity;
+        /// <summary>The most the rest of the vessel was seen to take, EC/s.</summary>
+        private double _highest;
 
         /// <summary>Net consumption of the rest of the vessel as last measured or estimated, EC/s (0 before the first step).</summary>
         public double ConsumptionPerSecond { get; private set; }
@@ -38,21 +44,34 @@ namespace FNPlugin.Background.Core
         /// <summary>
         /// ElectricCharge per second to produce in the coming step of <paramref name="elapsedSeconds"/>.
         /// <paramref name="amount"/> and <paramref name="capacity"/> are the vessel's ElectricCharge now (flow-enabled
-        /// storage only, as Kerbalism counts it).
+        /// storage only, as Kerbalism counts it). <paramref name="accounted"/> — the net consumption of the rest of the vessel by
+        /// Kerbalism's account, EC/s; NaN — not known, the battery is measured. <paramref name="accountedDark"/> — the same without its solar panels.
         /// </summary>
-        public double Request(double amount, double capacity, double elapsedSeconds)
+        public double Request(double amount, double capacity, double elapsedSeconds, double accounted = double.NaN, double accountedDark = double.NaN)
         {
             if (!IsFinite(amount) || !IsFinite(capacity) || !IsFinite(elapsedSeconds) || elapsedSeconds <= 0 || capacity <= 0)
                 return 0;
             amount = Math.Max(0, Math.Min(capacity, amount));
 
-            if (_hasPrevious && _previousElapsed > 0)
+            if (IsFinite(accounted))
+            {
+                var took = Math.Max(accounted, IsFinite(accountedDark) ? accountedDark : accounted);
+                _highest = Math.Max(_highest, took);
+                ConsumptionPerSecond = accounted;
+                // ran empty, and the generators had more to give
+                if (_hasPrevious && !_previousLimited && amount <= 1e-6 * capacity)
+                    ConsumptionPerSecond = Math.Max(_highest, 4 * Math.Max(took, 1e-6));
+                _lowerBound = double.NegativeInfinity;
+                _upperBound = double.PositiveInfinity;
+            }
+            else if (_hasPrevious && _previousElapsed > 0)
             {
                 if (amount > 0 && amount < capacity * (1 - 1e-9))
                 {
                     // amount = previous + (our production − rest of the vessel) × elapsed: an exact measurement;
                     // the old bounds may belong to a consumption that has changed since, they are dropped
                     ConsumptionPerSecond = (_previousAmount - amount) / _previousElapsed + _previousProductionPerSecond;
+                    if (IsFinite(ConsumptionPerSecond)) _highest = Math.Max(_highest, ConsumptionPerSecond);
                     _lowerBound = double.NegativeInfinity;
                     _upperBound = double.PositiveInfinity;
                 }
@@ -66,7 +85,7 @@ namespace FNPlugin.Background.Core
                         ConsumptionPerSecond = Math.Max(ConsumptionPerSecond, _lowerBound);
                     else
                         ConsumptionPerSecond = double.IsPositiveInfinity(_upperBound)
-                            ? 4 * Math.Max(Math.Max(ConsumptionPerSecond, _lowerBound), 1e-6)
+                            ? Math.Max(_highest, 4 * Math.Max(Math.Max(ConsumptionPerSecond, _lowerBound), 1e-6))
                             : Between(_lowerBound, _upperBound);
                 }
                 else
@@ -89,6 +108,19 @@ namespace FNPlugin.Background.Core
             var refill = (TargetLevel * capacity - amount) / elapsedSeconds;
             _lastRequest = Math.Max(0, ConsumptionPerSecond + refill);
             return _lastRequest;
+        }
+
+        /// <summary>
+        /// What the consumers that take ElectricCharge may take from the battery in the coming step, EC/s: what the rest of the
+        /// vessel makes beyond its own needs (solar panels; <see cref="Request"/> of the same step first) and the battery down to
+        /// <paramref name="floor"/> of its capacity. The surplus is of the panels in the light of this step.
+        /// </summary>
+        public double ForConsumers(double amount, double capacity, double elapsedSeconds, double floor)
+        {
+            if (!IsFinite(amount) || !IsFinite(capacity) || !IsFinite(elapsedSeconds) || elapsedSeconds <= 0 || capacity <= 0) return 0;
+            var stored = (Math.Max(0, Math.Min(capacity, amount)) - floor * capacity) / elapsedSeconds;
+            // a consumption (positive) is the generators' to meet, not a reason to keep the battery from the consumers
+            return Math.Max(0, stored + Math.Max(0, -ConsumptionPerSecond));
         }
 
         /// <summary>

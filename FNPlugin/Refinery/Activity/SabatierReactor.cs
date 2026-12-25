@@ -113,9 +113,13 @@ namespace FNPlugin.Refinery.Activity
 
             _fixedConsumptionRate = _current_rate * fixedDeltaTime * Math.Min(carbonDioxideConsumptionRatio, hydrogenConsumptionRatio);
 
-            if (_fixedConsumptionRate > 0 && _spareRoomMethaneMass > 0)
+            // without «overflow» the methane and the oxygen must fit; with it the process runs while either does
+            var storageShare = allowOverflow ? (_spareRoomMethaneMass > 0 || _spareRoomOxygenMass > 0 ? 1 : 0)
+                : Math.Min(Share(_spareRoomMethaneMass, _fixedConsumptionRate * MethaneMassByFraction), Share(_spareRoomOxygenMass, _fixedConsumptionRate * OxygenMassByFraction));
+
+            if (_fixedConsumptionRate > 0 && storageShare > 0)
             {
-                var fixedMaxPossibleProductionRate = Math.Min(_spareRoomMethaneMass, _fixedConsumptionRate);
+                var fixedMaxPossibleProductionRate = _fixedConsumptionRate * storageShare;
 
                 var carbonDioxideConsumptionRate = fixedMaxPossibleProductionRate * CarbonDioxideMassByFraction;
                 var hydrogenConsumptionRate = fixedMaxPossibleProductionRate * HydrogenMassByFraction;
@@ -125,7 +129,7 @@ namespace FNPlugin.Refinery.Activity
                 _carbonDioxideConsumptionRate = _resources.RequestResource(_carbonDioxideResourceName, carbonDioxideConsumptionRate / _carbonDioxideDensity) / fixedDeltaTime * _carbonDioxideDensity;
 
                 _fixedCombinedConsumptionRate = _hydrogenConsumptionRate + _carbonDioxideConsumptionRate;
-                _combinedConsumptionRate = _fixedCombinedConsumptionRate / fixedDeltaTime;
+                _combinedConsumptionRate = _fixedCombinedConsumptionRate;
 
                 var fixedMethaneProduction = _fixedCombinedConsumptionRate * MethaneMassByFraction * fixedDeltaTime / _methaneDensity;
                 var fixedOxygenProduction = _fixedCombinedConsumptionRate * OxygenMassByFraction * fixedDeltaTime / _oxygenDensity;
@@ -138,6 +142,8 @@ namespace FNPlugin.Refinery.Activity
                 _hydrogenConsumptionRate = 0;
                 _carbonDioxideConsumptionRate = 0;
                 _methaneProductionRate = 0;
+                _oxygenProductionRate = 0;
+                _combinedConsumptionRate = 0;
             }
             UpdateStatusMessage();
         }

@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using FNPlugin.Background.Core;
 using UnityEngine;
 using FNPlugin.Extensions;
 using FNPlugin.Constants;
@@ -191,293 +192,146 @@ namespace FNPlugin.Beamedpower
         }
 
         /// <summary>
-        /// Returns transmitters which this vessel can connect
+        /// The transmitters the receiver can take a beam of, and for each the best route of every wavelength it sends (the most efficient first);
+        /// the relays of a route start with the one the receiver sees.
+        /// Fork, rewritten: upstream kept one route per transmitter, of its best wavelength, and gave all its power that efficiency; a relay counted
+        /// the spot by its own wavelength and two mirrors on one satellite passed nothing on; a transmitter or relay in sight that the receiver did
+        /// not face was not looked for through (other) relays.
         /// </summary>
-        /// <param name="maxHops">Maximum number of relays which can be used for connection to transmitter</param>
-        public static IDictionary<VesselMicrowavePersistence, KeyValuePair<MicrowaveRoute, IList<VesselRelayPersistence>>> GetConnectedTransmitters(IBeamedPowerReceiver receiver, int maxHops = 25)
+        public static IDictionary<VesselMicrowavePersistence, IList<KeyValuePair<MicrowaveRoute, IList<VesselRelayPersistence>>>> GetConnectedTransmitters(IBeamedPowerReceiver receiver)
         {
-            //these two dictionaries store transmitters and relays and best currently known route to them which is replaced if better one is found.
+            var result = new Dictionary<VesselMicrowavePersistence, IList<KeyValuePair<MicrowaveRoute, IList<VesselRelayPersistence>>>>();
+            if (receiver.Vessel == null) return result;
 
-            var transmitterRouteDictionary = new Dictionary<VesselMicrowavePersistence, MicrowaveRoute>(); // stores all transmitter we can have a connection with
-            var relayRouteDictionary = new Dictionary<VesselRelayPersistence, MicrowaveRoute>();
+            // not from the receiver's own vessel
+            var transmitters = BeamedPowerSources.instance.globalTransmitters.Values.Cast<VesselMicrowavePersistence>()
+                .Where(t => t.HasPower && t.Vessel != null && t.Vessel != receiver.Vessel).ToList();
+            if (transmitters.Count == 0) return result;
+            var relays = BeamedPowerSources.instance.globalRelays.Values.Cast<VesselRelayPersistence>()
+                .Where(r => r.IsActive && r.Vessel != null && r.Vessel != receiver.Vessel).ToList();
 
-            var transmittersToCheck = new List<VesselMicrowavePersistence>();//stores all transmiters to which we want to connect
+            var receiverPressure = Pressure(receiver.Vessel);
+            var transmitterPressure = transmitters.Select(t => Pressure(t.Vessel)).ToArray();
+            var relayPressure = relays.Select(r => Pressure(r.Vessel)).ToArray();
+            var transmitterFacing = transmitters.Select(t => receiver.Vessel.HasLineOfSightWith(t.Vessel) ? ComputeFacingFactor(t.Vessel, receiver) : 0).ToArray();
+            var relayFacing = relays.Select(r => receiver.Vessel.HasLineOfSightWith(r.Vessel) ? ComputeFacingFactor(r.Vessel, receiver) : 0).ToArray();
+            var relayDistance = relays.Select(r => ComputeDistance(receiver.Vessel, r.Vessel)).ToArray();
 
-            var recieverAtmosphericPresure = receiver.Vessel == null ? 0 : FlightGlobals.getStaticPressure(receiver.Vessel.GetVesselPos()) / GameConstants.EarthAtmospherePressureAtSeaLevel;
-
-            foreach (VesselMicrowavePersistence transmitter in BeamedPowerSources.instance.globalTransmitters.Values)
+            // distances between relays and to the transmitters, −1 out of sight; found when first needed
+            var betweenRelays = new double?[relays.Count, relays.Count];
+            double Between(int a, int b)
             {
-                //ignore if no power or transmitter is on the same vessel
-                if (transmitter.Vessel == receiver.Vessel)
-                {
-                    //Debug.Log("[KSPI] : Transmitter vessel is equal to receiver vessel");
-                    continue;
-                }
-
-                //first check for direct connection from current vessel to transmitters, will always be optimal
-                if (!transmitter.HasPower)
-                {
-                    //Debug.Log("[KSPI] : Transmitter vessel has no power available");
-                    continue;
-                }
-
-                if (receiver.Vessel.HasLineOfSightWith(transmitter.Vessel))
-                {
-                    double facingFactor = ComputeFacingFactor(transmitter.Vessel, receiver);
-                    if (facingFactor <= 0)
-                        continue;
-
-                    var possibleWavelengths = new List<MicrowaveRoute>();
-                    double distanceInMeter = ComputeDistance(receiver.Vessel, transmitter.Vessel);
-
-                    double transmitterAtmosphericPresure = transmitter.Vessel == null ? 0 
-                        : FlightGlobals.getStaticPressure(transmitter.Vessel.GetVesselPos()) / GameConstants.EarthAtmospherePressureAtSeaLevel;
-
-                    foreach (WaveLengthData wavelenghtData in transmitter.SupportedTransmitWavelengths)
-                    {
-                        if (wavelenghtData.wavelength.NotWithin(receiver.MaximumWavelength, receiver.MinimumWavelength))
-                            continue;
-
-                        var spotsize = ComputeSpotSize(wavelenghtData, distanceInMeter, transmitter.Aperture, receiver.ApertureMultiplier);
-
-                        double distanceFacingEfficiency = ComputeDistanceFacingEfficiency(spotsize, facingFactor, receiver.Diameter, receiver.FacingEfficiencyExponent, receiver.SpotsizeNormalizationExponent);
-
-                        double atmosphereEfficency = GetAtmosphericEfficiency(transmitterAtmosphericPresure, recieverAtmosphericPresure, wavelenghtData.atmosphericAbsorption, distanceInMeter, receiver.Vessel, transmitter.Vessel);
-
-                        double routeEfficiency = distanceFacingEfficiency * atmosphereEfficency;
-
-                        possibleWavelengths.Add(new MicrowaveRoute(routeEfficiency, distanceInMeter, facingFactor, spotsize, wavelenghtData));
-                    }
-
-                    var mostEfficientWavelength = possibleWavelengths.Count == 0 ? null : possibleWavelengths.FirstOrDefault(m => m.Efficiency == possibleWavelengths.Max(n => n.Efficiency));
-
-                    if (mostEfficientWavelength != null)
-                    {
-                        //store in dictionary that optimal route to this transmitter is direct connection, can be replaced if better route is found
-                        transmitterRouteDictionary[transmitter] = mostEfficientWavelength;
-                    }
-                }
-
-                // add all tranmitters that are not located on the recieving vessel
-                transmittersToCheck.Add(transmitter);
+                if (betweenRelays[a, b] == null)
+                    betweenRelays[a, b] = betweenRelays[b, a] = ComputeVisibilityAndDistance(relays[a], relays[b].Vessel);
+                return betweenRelays[a, b].Value;
             }
+            var toTransmitters = new double?[relays.Count, transmitters.Count];
 
-            //this algorithm processes relays in groups in which elements of the first group must be visible from receiver,
-            //elements from the second group must be visible by at least one element from previous group and so on...
+            var waves = transmitters.SelectMany((t, index) => t.SupportedTransmitWavelengths.Select(wave => new { index, wave }))
+                .Where(m => m.wave.nuclearPower + m.wave.solarPower > 0 && !m.wave.wavelength.NotWithin(receiver.MaximumWavelength, receiver.MinimumWavelength));
 
-            var relaysToCheck = new List<VesselRelayPersistence>();//relays which we have to check - all active relays will be here
-            var currentRelayGroup = new List<KeyValuePair<VesselRelayPersistence, int>>();//relays which are in line of sight, and we have not yet checked what they can see. Their index in relaysToCheck is also stored
-
-            int relayIndex = 0;
-            foreach (VesselRelayPersistence relay in BeamedPowerSources.instance.globalRelays.Values)
+            // the way through the relays is the same for the transmitters of one wave
+            foreach (var group in waves.GroupBy(m => new { m.wave.wavelength, m.wave.atmosphericAbsorption }))
             {
-                if (!relay.IsActive) continue;
+                var wave = group.First().wave;
+                var mirrors = relays.Select(r => Passing(r, wave.wavelength)).ToArray();
+                var toReceiver = new double[relays.Count];
+                for (var r = 0; r < relays.Count; r++)
+                    if (mirrors[r] != null && relayFacing[r] > 0)
+                        toReceiver[r] = ComputeDistanceFacingEfficiency(ComputeSpotSize(wave, relayDistance[r], mirrors[r].Aperture), relayFacing[r],
+                                receiver.Diameter, receiver.FacingEfficiencyExponent, receiver.SpotsizeNormalizationExponent)
+                            * GetAtmosphericEfficiency(relayPressure[r], receiverPressure, wave.atmosphericAbsorption, relayDistance[r], receiver.Vessel, relays[r].Vessel);
 
-                if (receiver.Vessel.HasLineOfSightWith(relay.Vessel))
+                BeamPaths.Solve(toReceiver, (from, to) =>
                 {
-                    double facingFactor = ComputeFacingFactor(relay.Vessel, receiver);
-                    if (facingFactor <= 0)
-                        continue;
+                    if (mirrors[from] == null || mirrors[to] == null) return 0;
+                    var distance = Between(from, to);
+                    return distance <= 0 ? 0 : LegToRelay(wave, distance, mirrors[from].Aperture, relays[from].Vessel, relayPressure[from], relays[to].Vessel, mirrors[to].Diameter, relayPressure[to]);
+                }, out var relayEfficiency, out var next);
 
-                    double distanceInMeter = ComputeDistance(receiver.Vessel, relay.Vessel);
+                foreach (var sent in group)
+                {
+                    var transmitter = transmitters[sent.index];
+                    // of the transmitters of this wave alone: a small laser beside a dish narrowed the dish's beam (and got the dish's own)
+                    var aperture = sent.wave.apertureSum / Math.Sqrt(Math.Max(1, sent.wave.count));
+                    var bestRelay = BeamPaths.Receiver;
+                    double best = 0, spotsize = 0, lastDistance = 0;
 
-                    double transmitterAtmosphericPresure = relay.Vessel == null ? 0 
-                        : FlightGlobals.getStaticPressure(relay.Vessel.GetVesselPos()) / GameConstants.EarthAtmospherePressureAtSeaLevel ;
-
-                    var possibleWavelengths = new List<MicrowaveRoute>();
-
-                    foreach (var wavelenghtData in relay.SupportedTransmitWavelengths)
+                    if (transmitterFacing[sent.index] > 0)
                     {
-                        if (wavelenghtData.maxWavelength < receiver.MinimumWavelength || wavelenghtData.minWavelength > receiver.MaximumWavelength)
-                            continue;
-
-                        double spotsize = ComputeSpotSize(wavelenghtData, distanceInMeter, relay.Aperture);
-                        double distanceFacingEfficiency = ComputeDistanceFacingEfficiency(spotsize, facingFactor, receiver.Diameter, receiver.FacingEfficiencyExponent, receiver.SpotsizeNormalizationExponent);
-
-                        double atmosphereEfficency = GetAtmosphericEfficiency(transmitterAtmosphericPresure, recieverAtmosphericPresure, wavelenghtData.atmosphericAbsorption, distanceInMeter, receiver.Vessel, relay.Vessel);
-
-                        possibleWavelengths.Add(new MicrowaveRoute(distanceFacingEfficiency * atmosphereEfficency, distanceInMeter, facingFactor, spotsize, wavelenghtData));
+                        lastDistance = ComputeDistance(receiver.Vessel, transmitter.Vessel);
+                        spotsize = ComputeSpotSize(wave, lastDistance, aperture, receiver.ApertureMultiplier);
+                        best = ComputeDistanceFacingEfficiency(spotsize, transmitterFacing[sent.index], receiver.Diameter, receiver.FacingEfficiencyExponent, receiver.SpotsizeNormalizationExponent)
+                            * GetAtmosphericEfficiency(transmitterPressure[sent.index], receiverPressure, wave.atmosphericAbsorption, lastDistance, receiver.Vessel, transmitter.Vessel);
                     }
 
-                    var mostEfficientWavelength = possibleWavelengths.Count == 0 ? null : possibleWavelengths.FirstOrDefault(m => m.Efficiency == possibleWavelengths.Max(n => n.Efficiency));
-
-                    if (mostEfficientWavelength != null)
+                    for (var r = 0; r < relays.Count; r++)
                     {
-                        //store in dictionary that optimal route to this relay is direct connection, can be replaced if better route is found
-                        relayRouteDictionary[relay] = mostEfficientWavelength;
-                        currentRelayGroup.Add(new KeyValuePair<VesselRelayPersistence, int>(relay, relayIndex));
+                        if (!(relayEfficiency[r] > best)) continue;     // no leg is above 1
+                        if (toTransmitters[r, sent.index] == null)
+                            toTransmitters[r, sent.index] = ComputeVisibilityAndDistance(relays[r], transmitter.Vessel);
+                        var distance = toTransmitters[r, sent.index].Value;
+                        if (distance <= 0) continue;
+                        var efficiency = relayEfficiency[r] * LegToRelay(wave, distance, aperture, transmitter.Vessel, transmitterPressure[sent.index], relays[r].Vessel, mirrors[r].Diameter, relayPressure[r]);
+                        if (!(efficiency > best)) continue;
+                        best = efficiency;
+                        bestRelay = r;
+                        lastDistance = distance;
+                        spotsize = ComputeSpotSize(wave, distance, aperture);
                     }
+                    if (!(best > 0)) continue;
+
+                    var chain = BeamPaths.Chain(bestRelay, next);
+                    var facing = chain.Count > 0 ? relayFacing[chain[0]] : transmitterFacing[sent.index];
+                    var length = lastDistance;
+                    for (var c = 0; c < chain.Count; c++)
+                        length += c == 0 ? relayDistance[chain[0]] : Between(chain[c], chain[c - 1]);
+
+                    if (!result.TryGetValue(transmitter, out var routes))
+                        result[transmitter] = routes = new List<KeyValuePair<MicrowaveRoute, IList<VesselRelayPersistence>>>();
+                    var place = 0;
+                    while (place < routes.Count && routes[place].Key.Efficiency >= best) place++;
+                    routes.Insert(place, new KeyValuePair<MicrowaveRoute, IList<VesselRelayPersistence>>(
+                        new MicrowaveRoute(best, length, facing, spotsize, sent.wave), chain.Select(c => relays[c]).ToList()));
                 }
-                relaysToCheck.Add(relay);
-                relayIndex++;
             }
-
-            int hops = 0; //number of hops between relays
-
-            //pre-compute distances and visibility thus limiting number of checks to (Nr^2)/2 + NrNt +Nr + Nt
-            if (hops < maxHops && transmittersToCheck.Any())
-            {
-                double[,] relayToRelayDistances = new double[relaysToCheck.Count, relaysToCheck.Count];
-                double[,] relayToTransmitterDistances = new double[relaysToCheck.Count, transmittersToCheck.Count];
-
-                for (int i = 0; i < relaysToCheck.Count; i++)
-                {
-                    var relayToCheck = relaysToCheck[i];
-                    for (int j = i + 1; j < relaysToCheck.Count; j++)
-                    {
-                        double visibilityAndDistance = ComputeVisibilityAndDistance(relayToCheck, relaysToCheck[j].Vessel);
-                        relayToRelayDistances[i, j] = visibilityAndDistance;
-                        relayToRelayDistances[j, i] = visibilityAndDistance;
-                    }
-                    for (int t = 0; t < transmittersToCheck.Count; t++)
-                    {
-                        relayToTransmitterDistances[i, t] = ComputeVisibilityAndDistance(relayToCheck, transmittersToCheck[t].Vessel);
-                    }
-                }
-
-                HashSet<int> coveredRelays = new HashSet<int>();
-
-                //runs as long as there is any relay to which we can connect and maximum number of hops have not been breached
-                while (hops < maxHops && currentRelayGroup.Any())
-                {
-                    var nextRelayGroup = new List<KeyValuePair<VesselRelayPersistence, int>>();//will put every relay which is in line of sight of any relay from currentRelayGroup here
-                    foreach (var relayEntry in currentRelayGroup) //relays visible from receiver in first iteration, then relays visible from them etc....
-                    {
-                        VesselRelayPersistence relayPersistance = relayEntry.Key;
-                        MicrowaveRoute relayRoute = relayRouteDictionary[relayPersistance];// current best route for this relay
-                        double relayRouteFacingFactor = relayRoute.FacingFactor;// it's always facing factor from the beggining of the route
-
-                        double relayAtmosphericPresure = relayPersistance.Vessel == null ? 0 
-                            : FlightGlobals.getStaticPressure(relayPersistance.Vessel.GetVesselPos()) / GameConstants.EarthAtmospherePressureAtSeaLevel;
-
-                        for (int t = 0; t < transmittersToCheck.Count; t++)//check if this relay can connect to transmitters
-                        {
-                            double distanceInMeter = relayToTransmitterDistances[relayEntry.Value, t];
-
-                            //it's >0 if it can see
-                            if (distanceInMeter <= 0) continue;
-
-                            VesselMicrowavePersistence transmitterToCheck = transmittersToCheck[t];
-                            double newDistance = relayRoute.Distance + distanceInMeter;// total distance from receiver by this relay to transmitter
-                            double transmitterAtmosphericPresure = transmitterToCheck.Vessel == null ? 0 : FlightGlobals.getStaticPressure(transmitterToCheck.Vessel.GetVesselPos()) / GameConstants.EarthAtmospherePressureAtSeaLevel;
-
-                            var possibleWavelengths = new List<MicrowaveRoute>();
-
-                            foreach (var transmitterWavelenghtData in transmitterToCheck.SupportedTransmitWavelengths)
-                            {
-                                if (transmitterWavelenghtData.wavelength.NotWithin(relayPersistance.MaximumRelayWavelenght, relayPersistance.MinimumRelayWavelenght))
-                                    continue;
-
-                                double spotsize = ComputeSpotSize(transmitterWavelenghtData, distanceInMeter, transmitterToCheck.Aperture);
-                                double distanceFacingEfficiency = ComputeDistanceFacingEfficiency(spotsize, 1, relayPersistance.Diameter);
-
-                                double atmosphereEfficency = GetAtmosphericEfficiency(transmitterAtmosphericPresure, relayAtmosphericPresure, transmitterWavelenghtData.atmosphericAbsorption, distanceInMeter, transmitterToCheck.Vessel, relayPersistance.Vessel);
-                                double efficiencyTransmitterToRelay = distanceFacingEfficiency * atmosphereEfficency;
-                                double efficiencyForRoute = efficiencyTransmitterToRelay * relayRoute.Efficiency;
-
-                                possibleWavelengths.Add(new MicrowaveRoute(efficiencyForRoute, newDistance, relayRouteFacingFactor, spotsize, transmitterWavelenghtData, relayPersistance));
-                            }
-
-                            var mostEfficientWavelength = possibleWavelengths.Count == 0 ? null : possibleWavelengths.FirstOrDefault(m => m.Efficiency == possibleWavelengths.Max(n => n.Efficiency));
-
-                            if (mostEfficientWavelength == null) continue;
-
-                            //this will return true if there is already a route to this transmitter
-                            MicrowaveRoute currentOptimalRoute;
-                            if (transmitterRouteDictionary.TryGetValue(transmitterToCheck, out currentOptimalRoute))
-                            {
-                                if (currentOptimalRoute.Efficiency < mostEfficientWavelength.Efficiency)
-                                {
-                                    //if route using this relay is better then replace the old route
-                                    transmitterRouteDictionary[transmitterToCheck] = mostEfficientWavelength;
-                                }
-                            }
-                            else
-                            {
-                                //there is no other route to this transmitter yet known so algorithm puts this one as optimal
-                                transmitterRouteDictionary[transmitterToCheck] = mostEfficientWavelength;
-                            }
-                        }
-
-                        for (var r = 0; r < relaysToCheck.Count; r++)
-                        {
-                            VesselRelayPersistence nextRelay = relaysToCheck[r];
-                            if (nextRelay == relayPersistance) continue;
-
-                            double distanceToNextRelay = relayToRelayDistances[relayEntry.Value, r];
-                            if (distanceToNextRelay <= 0) continue;
-
-                            var possibleWavelengths = new List<MicrowaveRoute>();
-                            double relayToNextRelayDistance = relayRoute.Distance + distanceToNextRelay;
-
-                            foreach (var transmitterWavelenghtData in relayPersistance.SupportedTransmitWavelengths)
-                            {
-                                if (transmitterWavelenghtData.maxWavelength < relayPersistance.MaximumRelayWavelenght || transmitterWavelenghtData.minWavelength > relayPersistance.MinimumRelayWavelenght)
-                                    continue;
-
-                                double spotsize = ComputeSpotSize(transmitterWavelenghtData, distanceToNextRelay, nextRelay.Aperture);
-                                double efficiencyByThisRelay = ComputeDistanceFacingEfficiency(spotsize, 1, relayPersistance.Diameter);
-                                double efficiencyForRoute = efficiencyByThisRelay * relayRoute.Efficiency;
-
-                                possibleWavelengths.Add(new MicrowaveRoute(efficiencyForRoute, relayToNextRelayDistance, relayRouteFacingFactor, spotsize, transmitterWavelenghtData, relayPersistance));
-                            }
-
-                            MicrowaveRoute mostEfficientWavelength = possibleWavelengths.Count == 0 ? null : possibleWavelengths.FirstOrDefault(m => m.Efficiency == possibleWavelengths.Max(n => n.Efficiency));
-
-                            if (mostEfficientWavelength != null)
-                            {
-                                MicrowaveRoute currentOptimalPredecessor;
-                                if (relayRouteDictionary.TryGetValue(nextRelay, out currentOptimalPredecessor))
-                                //this will return true if there is already a route to next relay
-                                {
-                                    //if route using this relay is better
-                                    if (currentOptimalPredecessor.Efficiency < mostEfficientWavelength.Efficiency)
-                                    {
-                                        //we put it in dictionary as optimal
-                                        relayRouteDictionary[nextRelay] = mostEfficientWavelength;
-                                    }
-                                }
-                                else //there is no other route to this relay yet known so we put this one as optimal
-                                {
-                                    relayRouteDictionary[nextRelay] = mostEfficientWavelength;
-                                }
-
-                                if (!coveredRelays.Contains(r))
-                                {
-                                    nextRelayGroup.Add(new KeyValuePair<VesselRelayPersistence, int>(nextRelay, r));
-                                    //in next iteration we will check what next relay can see
-                                    coveredRelays.Add(r);
-                                }
-                            }
-                        }
-                    }
-                    currentRelayGroup = nextRelayGroup;
-                    //we don't have to check old relays so we just replace whole List
-                    hops++;
-                }
-
-            }
-
-            //building final result
-            var resultDictionary = new Dictionary<VesselMicrowavePersistence, KeyValuePair<MicrowaveRoute, IList<VesselRelayPersistence>>>();
-
-            foreach (var transmitterEntry in transmitterRouteDictionary)
-            {
-                VesselMicrowavePersistence vesselPersistance = transmitterEntry.Key;
-                MicrowaveRoute microwaveRoute = transmitterEntry.Value;
-
-                var relays = new Stack<VesselRelayPersistence>();//Last in, first out so relay visible from receiver will always be first
-                VesselRelayPersistence relay = microwaveRoute.PreviousRelay;
-                while (relay != null)
-                {
-                    relays.Push(relay);
-                    relay = relayRouteDictionary[relay].PreviousRelay;
-                }
-
-                resultDictionary.Add(vesselPersistance, new KeyValuePair<MicrowaveRoute, IList<VesselRelayPersistence>>(microwaveRoute, relays.ToList()));
-            }
-
-            return resultDictionary;
+            return result;
         }
+
+        /// <summary>The transmitter's beams as they come to the receiver, one for each route of <see cref="GetConnectedTransmitters"/>.</summary>
+        public static List<IncomingBeam> Beams(VesselMicrowavePersistence transmitter, IEnumerable<KeyValuePair<MicrowaveRoute, IList<VesselRelayPersistence>>> routes)
+        {
+            var sun = transmitter.SolarFactor();
+            return routes.Select(route => new IncomingBeam
+            {
+                Wavelength = route.Key.WaveLength,
+                PowerMW = (route.Key.WavelengthData.nuclearPower + route.Key.WavelengthData.solarPower * sun) * 0.001,
+                RouteEfficiency = route.Key.Efficiency,
+                RelayCapacityMW = route.Value.Count > 0 ? route.Value.Min(m => Passing(m, route.Key.WaveLength)?.CapacityMW ?? 0) : double.PositiveInfinity
+            }).ToList();
+        }
+
+        private static double Pressure(Vessel vessel) => FlightGlobals.getStaticPressure(vessel.GetVesselPos()) / GameConstants.EarthAtmospherePressureAtSeaLevel;
+
+        /// <summary>The mirrors and dishes of a relay that pass one wave, together.</summary>
+        private sealed class RelayMirrors
+        {
+            public double Aperture, Diameter, CapacityMW;
+        }
+
+        /// <summary>Those of the relay's mirrors and dishes that pass the wave on (a satellite may carry several, with a gap between their ranges); null — none.</summary>
+        private static RelayMirrors Passing(VesselRelayPersistence relay, double wavelength)
+        {
+            var passing = relay.SupportedTransmitWavelengths.Where(m => wavelength >= m.minWavelength && wavelength <= m.maxWavelength).ToList();
+            var count = passing.Sum(m => m.count);
+            if (count == 0) return null;
+            var aperture = passing.Sum(m => m.apertureSum) / Math.Sqrt(count);
+            var diameter = passing.Sum(m => m.diameterSum) / count;
+            return new RelayMirrors { Aperture = aperture, Diameter = diameter > 0 ? diameter : aperture, CapacityMW = passing.Sum(m => m.powerCapacity) };
+        }
+
+        private static double LegToRelay(WaveLengthData wave, double distance, double aperture, Vessel from, double fromPressure, Vessel relay, double diameter, double relayPressure) =>
+            ComputeDistanceFacingEfficiency(ComputeSpotSize(wave, distance, aperture), 1, diameter)
+            * GetAtmosphericEfficiency(fromPressure, relayPressure, wave.atmosphericAbsorption, distance, relay, from);
     }
 }

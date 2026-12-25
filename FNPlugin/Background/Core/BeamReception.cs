@@ -12,69 +12,79 @@ namespace FNPlugin.Background.Core
         public double ThermalEfficiency;
     }
 
-    /// <summary>One wavelength a transmitter sends: power at the transmitter, MW (KSPIE keeps kW: nuclear + solar power / 1000).</summary>
+    /// <summary>One wavelength a transmitter sends and its own way to the receiver.</summary>
     public sealed class IncomingBeam
     {
         public double Wavelength;
+        /// <summary>Power at the transmitter, MW (KSPIE keeps kW).</summary>
         public double PowerMW;
+        /// <summary>Efficiency of the best route of this wavelength (distance, facing, atmosphere).</summary>
+        public double RouteEfficiency = 1;
+        /// <summary>Smallest relay capacity on that route, MW; +∞ for a direct link.</summary>
+        public double RelayCapacityMW = double.PositiveInfinity;
     }
 
     /// <summary>What a receiver takes from one transmitter.</summary>
     public struct BeamIntake
     {
-        /// <summary>Power after the receiver's band efficiency, MW (KSPIE satPower, summed into total_beamed_power).</summary>
+        /// <summary>Power after the receiver's band efficiency, MW (summed into total_beamed_power).</summary>
         public double ReceivedMW;
         /// <summary>
-        /// Power at the receiver's input, before its efficiency, MW (KSPIE AvailablePower, shown in the receiver's window).
-        /// What counts against the transmitter for the other receivers is <see cref="ReceivedMW"/>, as KSPIE counts it.
+        /// Power at the receiver's input, before its efficiency, MW (AvailablePower, shown in the receiver's window): what is gone from the
+        /// beam for the other receivers. Upstream took <see cref="ReceivedMW"/> off, so that several receivers got more than the beam had.
         /// </summary>
         public double InputMW;
         /// <summary>Waste heat of the conversion at full use, MW.</summary>
         public double ConversionHeatMW;
+        /// <summary>The wavelengths taken; null when none.</summary>
+        public List<double> Wavelengths;
     }
 
     /// <summary>
-    /// Beamed power received from one transmitter, as BeamedPowerReceiver.CalculateInputPower computes it (step A3):
-    /// for every wavelength the transmitter sends, the receiver's band for it, the route efficiency, the relays'
-    /// capacity and what is left of the transmitter's power after the other receivers.
+    /// Beamed power received from one transmitter, for a loaded receiver (BeamedPowerReceiver.CalculateInputPower) and an unloaded one
+    /// (BackgroundBeams): for every wavelength the transmitter sends, its own route, the receiver's band for it, the relays' capacity, what the
+    /// other receivers left and what the receiver can still take.
     /// </summary>
     public static class BeamReception
     {
-        /// <param name="beams">The transmitter's wavelengths (SupportedTransmitWavelengths).</param>
-        /// <param name="routeEfficiency">Efficiency of the best route (distance, facing, atmosphere; KSPIE MicrowaveRoute).</param>
-        /// <param name="relayCapacityMW">Smallest relay capacity on the route, MW; +∞ for a direct link.</param>
-        /// <param name="remainingMW">Transmitter power left for this receiver, MW (network capacity − other receivers' use).</param>
-        /// <param name="bands">The receiver's bands; with <paramref name="singleBand"/> the first is used for every wavelength.</param>
+        /// <param name="beams">The transmitter's wavelengths that have a route to the receiver.</param>
+        /// <param name="transmitMW">What the transmitter sends on all of them, MW.</param>
+        /// <param name="usedByOthersMW">What the other receivers take of it (<see cref="BeamIntake.InputMW"/>).</param>
+        /// <param name="bands">The receiver's bands; a wavelength outside all of them is not received.</param>
         /// <param name="thermalMode">Thermal or electric efficiencies.</param>
-        /// <param name="beamCapacityMW">What the receiver takes of one beam at most, MW (min(capacity × consumption %, capacity × heat efficiency)).</param>
-        public static BeamIntake FromTransmitter(IList<IncomingBeam> beams, double routeEfficiency, double relayCapacityMW, double remainingMW,
-            IList<BeamBand> bands, bool singleBand, bool thermalMode, double beamCapacityMW)
+        /// <param name="capacityMW">What the receiver can still take, MW received: its limit less what it got from the transmitters before.</param>
+        public static BeamIntake FromTransmitter(IList<IncomingBeam> beams, double transmitMW, double usedByOthersMW, IList<BeamBand> bands,
+            bool thermalMode, double capacityMW)
         {
             var intake = new BeamIntake();
             if (beams == null || bands == null || bands.Count == 0) return intake;
-            var remaining = Clean(remainingMW);
-            var route = Clean(routeEfficiency);
-            var relayCapacity = double.IsNaN(relayCapacityMW) || relayCapacityMW < 0 ? 0 : relayCapacityMW;
-            var cap = Clean(beamCapacityMW);
+            var transmit = Clean(transmitMW);
+            var used = Clean(usedByOthersMW);
+            var room = Clean(capacityMW);
 
             foreach (var beam in beams)
             {
                 if (beam == null) continue;
-                var band = singleBand ? bands[0] : Find(bands, beam.Wavelength);
+                var band = Find(bands, beam.Wavelength);
                 if (band == null) continue;
-
-                var maximumRoutePower = Clean(beam.PowerMW) * route;
-                var remainingInBeam = Math.Min(remaining, maximumRoutePower);
-                if (!(remainingInBeam > 0)) continue;
-
-                var beamNetworkPower = Math.Min(remainingInBeam, relayCapacity);
-                remaining = Math.Max(0, remaining - beamNetworkPower);
-
                 var efficiency = Clamp01(thermalMode ? band.ThermalEfficiency : band.ElectricEfficiency);
-                var received = Math.Min(cap, beamNetworkPower * efficiency);
+                if (!(efficiency > 0)) continue;
+
+                // a relay's capacity is counted as if all that the others take went through it too
+                var relayCapacity = double.IsNaN(beam.RelayCapacityMW) || beam.RelayCapacityMW < 0 ? 0 : beam.RelayCapacityMW;
+                var left = Math.Min(transmit, relayCapacity) - used;
+                var input = Math.Min(left, Math.Min(Clean(beam.PowerMW) * Clamp01(beam.RouteEfficiency), room / efficiency));
+                if (!(input > 0)) continue;
+
+                var received = input * efficiency;
+                used += input;
+                room = Math.Max(0, room - received);
+                intake.InputMW += input;
                 intake.ReceivedMW += received;
-                intake.ConversionHeatMW += (thermalMode ? 0.05 : 1) * received * (1 - efficiency);
-                intake.InputMW += received > 0 && efficiency > 0 ? received / efficiency : 0;
+                // thermal mode: the loss is small, the heat itself is the product. Electric: all that did not become electricity (upstream
+                // multiplied by the efficiency twice and the rest of the beam vanished)
+                intake.ConversionHeatMW += thermalMode ? 0.05 * received * (1 - efficiency) : input - received;
+                (intake.Wavelengths ?? (intake.Wavelengths = new List<double>())).Add(beam.Wavelength);
             }
             return intake;
         }

@@ -181,6 +181,16 @@ namespace FNPlugin.Reactors
             }
         }
 
+        /// <summary>Fork: the poisons for the background step, which counts the factor of MaximumThermalPower below anew.</summary>
+        protected override double BackgroundPoison(out string[] resources, out double exponent, out string stop)
+        {
+            resources = new[] { ResourceSettings.Config.Actinides, ResourceSettings.Config.Protactinium233 };
+            exponent = CurrentFuelMode.ReactionRatePowerMultiplier;
+            stop = ResourceSettings.Config.Actinides;
+            // the factor MaximumThermalPower was last read with (BackgroundPowers reads it first)
+            return actinidesModifer;
+        }
+
         public override double MaximumThermalPower
         {
             get
@@ -483,7 +493,9 @@ namespace FNPlugin.Reactors
             if (reactorMainFuelMaxAmount <= 0)
                 reactorMainFuelMaxAmount = part.mass * 100;
 
-            var poisonsProcessingSpeed = poisonsProcessingSpeedMult * productionModifier * deltaTime * (poisonsAmount / reactorMainFuelMaxAmount);
+            // the speed falls with the poisons left: over a long step what is left is the exponent of it, never below nothing (upstream took the speed
+            // of the step's start for all of it: a day away made 38 units out of 5)
+            var poisonsProcessingSpeed = poisonsAmount * (1 - Math.Exp(-poisonsProcessingSpeedMult * productionModifier * deltaTime / reactorMainFuelMaxAmount));
             var effectivePoisonsCapacity = Math.Min(rate, poisonsProcessingSpeed);
 
             double massPoisonDecrease = 0;

@@ -32,6 +32,8 @@ namespace FNPlugin.Beamedpower
         [KSPField(isPersistant = true)] public bool relay;
         [KSPField(isPersistant = true)] public double nuclear_power;
         [KSPField(isPersistant = true)] public double solar_power;
+        /// <summary>Fork: the distance to the star, m, solar_power was measured at: an unloaded vessel's follows the change.</summary>
+        [KSPField(isPersistant = true)] public double solar_distance;
         [KSPField(isPersistant = true)] public double atmosphericAbsorption = 0.1;
 
         [KSPField(groupName = Group, groupDisplayName = GroupTitle, isPersistant = true, guiActive = true, guiName = "#LOC_KSPIE_MicrowavePowerTransmitter_TransmitPower"), UI_FloatRange(stepIncrement = 0.5f, maxValue = 100, minValue = 0)]//Transmission Strength
@@ -116,6 +118,7 @@ namespace FNPlugin.Beamedpower
 
         //Internal
         private List<ISolarPower> solarCells;
+        private List<BeamedPowerTransmitter> vesselTransmitters;
         private List<BeamedPowerReceiver> vesselReceivers;
         private List<BeamGenerator> beamGenerators;
         private ModuleAnimateGeneric genericAnimation;
@@ -298,7 +301,7 @@ namespace FNPlugin.Beamedpower
 
         /// <summary>
         /// What the background step needs to run the transmitter as a consumer of its vessel's power (FixedUpdate):
-        /// power at the transmission slider, the beam generator's efficiency before wear and its wear parameters, and
+        /// power at the transmission slider less the panels' part (it is beamed as it is), the beam generator's efficiency before wear and its wear parameters, and
         /// where the generator's own node is (its wear is kept there).
         /// </summary>
         private void SaveBackgroundValues(ConfigNode node)
@@ -307,7 +310,7 @@ namespace FNPlugin.Beamedpower
             var active = IsEnabled && !relay && generator != null && generator.isEnabled && power_capacity > 0;
             node.SetValue(Background.BackgroundConsumers.ConsumerMarker, Background.BackgroundConsumers.TransmitterKind, true);
             node.SetValue(Background.BackgroundSnapshot.Active, active.ToString(), true);
-            node.SetValue(Background.BackgroundConsumers.DemandMW, Background.BackgroundSnapshot.Number(power_capacity * (double)(decimal)transmitPower / 100d), true);
+            node.SetValue(Background.BackgroundConsumers.DemandMW, Background.BackgroundSnapshot.Number(Math.Max(0, power_capacity * (double)(decimal)transmitPower / 100d - _panelsMW)), true);
             // FixedUpdate asks for min(power_capacity, stable supply) × slider
             node.SetValue(Background.BackgroundConsumers.PlantSlider, Background.BackgroundSnapshot.Number((double)(decimal)transmitPower / 100d), true);
             node.SetValue(Background.BackgroundConsumers.Priority, getPowerPriority().ToString(System.Globalization.CultureInfo.InvariantCulture), true);
@@ -359,6 +362,7 @@ namespace FNPlugin.Beamedpower
             }
 
             solarCells = vessel.FindPartModulesImplementing<ISolarPower>();
+            vesselTransmitters = vessel.FindPartModulesImplementing<BeamedPowerTransmitter>();
             vesselReceivers = vessel.FindPartModulesImplementing<BeamedPowerReceiver>().Where(m => m.part != this.part).ToList();
 
             UpdateRelayWavelength();
@@ -542,6 +546,7 @@ namespace FNPlugin.Beamedpower
 
             beamedpower = PluginHelper.GetFormattedPowerString((nuclear_power + solar_power) / GameConstants.ecPerMJ);
             solarCells = vessel.FindPartModulesImplementing<ISolarPower>();
+            vesselTransmitters = vessel.FindPartModulesImplementing<BeamedPowerTransmitter>();
         }
 
         public override void OnFixedUpdate()
@@ -568,9 +573,9 @@ namespace FNPlugin.Beamedpower
 
             base.OnFixedUpdate();
 
-            // Fork: a beam generator disabled by a failure (Kerbalism Reliability sets isEnabled = false) makes no beam.
-            bool transmitting = activeBeamGenerator != null && activeBeamGenerator.isEnabled && IsEnabled && !relay;
+            bool transmitting = Transmitting;
             double wearPowerFraction = 0;
+            _panelsMW = 0;
 
             if (transmitting)
             {
@@ -594,14 +599,27 @@ namespace FNPlugin.Beamedpower
                     requestedPower = Math.Min(Math.Min(power_capacity, availablePower) * powerTransmissionRatio, effectiveResourceThrottling * availablePower);
                 }
 
+                // Fork: the vessel's panels are shared between its transmitters by their limits, and the power slider holds for them too (upstream
+                // every transmitter sent the power of all the panels at any slider).
+                var solarInput = SolarShare();
+                _panelsMW = Kerbalism.IsLoaded ? solarInput : 0;
+                if (Kerbalism.IsLoaded)
+                    requestedPower = Math.Min(requestedPower, Math.Max(0, power_capacity * powerTransmissionRatio - solarInput));
+
                 double receivedPower = CheatOptions.InfiniteElectricity ? requestedPower :
                     ConsumeFnResourcePerSecond(requestedPower, ResourceSettings.Config.ElectricPowerInMegawatt);
 
-                nuclear_power += GameConstants.ecPerMJ * transmissionEfficiencyRatio * receivedPower;
+                // Without Kerbalism the panels give their power to the same megajoules the transmitter draws: their part is in receivedPower. With it
+                // they give none there, and taking their part off weakened the beam of a station with a reactor (fork).
+                if (!Kerbalism.IsLoaded)
+                    solarInput = Math.Min(solarInput, receivedPower);
+                nuclear_power += GameConstants.ecPerMJ * transmissionEfficiencyRatio * (Kerbalism.IsLoaded ? receivedPower : receivedPower - solarInput);
 
-                solar_power += GameConstants.ecPerMJ * transmissionEfficiencyRatio * solarCells.Sum(m => m.SolarPower);
+                solar_power += GameConstants.ecPerMJ * transmissionEfficiencyRatio * solarInput;
+                var star = vessel.GetLocalStar();
+                solar_distance = star != null ? Vector3d.Distance(vessel.GetVesselPos(), star.position) : 0;
 
-                // generate wasteheat for converting electric power to beamed power
+                // generate wasteheat for converting electric power to beamed power (with Kerbalism not for the panels' part, as upstream: it goes past the megajoules)
                 if (!CheatOptions.IgnoreMaxTemperature)
                     SupplyFnResourcePerSecond(receivedPower * transmissionWasteRatio, ResourceSettings.Config.WasteHeatInMegawatt);
 
@@ -613,14 +631,30 @@ namespace FNPlugin.Beamedpower
                 activeBeamGenerator.AddWear(TimeWarp.fixedDeltaTime, wearPowerFraction,
                     wearPowerFraction > 0 ? GetResourceBarRatio(ResourceSettings.Config.WasteHeatInMegawatt) : 0);
 
-            // extract solar power from stable power
-            nuclear_power -= solar_power;
-
             if (double.IsInfinity(nuclear_power) || double.IsNaN(nuclear_power) || nuclear_power < 0)
                 nuclear_power = 0;
 
             if (double.IsInfinity(solar_power) || double.IsNaN(solar_power) || solar_power < 0)
                 solar_power = 0;
+        }
+
+        /// <summary>Fork: a beam generator disabled by a failure (Kerbalism Reliability sets isEnabled = false) makes no beam.</summary>
+        private bool Transmitting => activeBeamGenerator != null && activeBeamGenerator.isEnabled && IsEnabled && !relay;
+
+        /// <summary>The most it draws, MW, by the power slider.</summary>
+        private double TransmitLimit => Transmitting ? power_capacity * transmitPower / 100d : 0;
+
+        /// <summary>The panels' part in the last step's beam that the vessel's megajoules did not give (Kerbalism), MW.</summary>
+        private double _panelsMW;
+
+        /// <summary>Its part of the vessel's panels, MW.</summary>
+        private double SolarShare()
+        {
+            var limit = TransmitLimit;
+            if (!(limit > 0)) return 0;
+            var all = vesselTransmitters.Where(m => m != null && m.vessel == vessel).Sum(m => m.TransmitLimit);
+            var panels = solarCells.Sum(m => m.SolarPower);
+            return all > 0 && panels > 0 ? Math.Min(limit, panels * limit / all) : 0;
         }
 
         private void CollectBiomeData()
@@ -715,6 +749,7 @@ namespace FNPlugin.Beamedpower
                         partId = new Guid(relay.partId),
                         count = 1,
                         apertureSum = relay.aperture,
+                        diameterSum = relay.diameter,
                         powerCapacity = relay.power_capacity,
                         wavelength = relay.Wavelength,
                         minWavelength = relay.minimumRelayWavelenght,
@@ -727,7 +762,10 @@ namespace FNPlugin.Beamedpower
                 {
                     transmitData.count++;
                     transmitData.apertureSum += relay.aperture;
+                    transmitData.diameterSum += relay.diameter;
                     transmitData.powerCapacity += relay.power_capacity;
+                    transmitData.minWavelength = Math.Min(transmitData.minWavelength, relay.minimumRelayWavelenght);
+                    transmitData.maxWavelength = Math.Max(transmitData.maxWavelength, relay.maximumRelayWavelenght);
                 }
             }
 
@@ -848,6 +886,7 @@ namespace FNPlugin.Beamedpower
             double totalNuclearPower = 0.0;
             double totalSolarPower = 0.0;
             double totalPowerCapacity = 0.0;
+            double solarDistance = 0;
 
             foreach (var protoPart in vessel.protoVessel.protoPartSnapshots)
             {
@@ -870,6 +909,8 @@ namespace FNPlugin.Beamedpower
                     var solarPower = double.Parse(protoModule.moduleValues.GetValue("solar_power"));
                     var powerCapacity = double.Parse(protoModule.moduleValues.GetValue("power_capacity"));
                     var wavelength = double.Parse(protoModule.moduleValues.GetValue("wavelength"));
+                    if (protoModule.moduleValues.HasValue("solar_distance") && double.TryParse(protoModule.moduleValues.GetValue("solar_distance"), out var measuredAt))
+                        solarDistance = Math.Max(solarDistance, measuredAt);
 
                     totalCount++;
                     totalAperture += aperture;
@@ -909,7 +950,9 @@ namespace FNPlugin.Beamedpower
                 }
             }
 
-            transmitter.Aperture = totalAperture;
+            // fork: as of a loaded one (upstream added the apertures up: a station of four dishes sent twice as far once the player had left)
+            transmitter.Aperture = totalCount > 0 ? totalAperture / totalCount * Math.Sqrt(totalCount) : 0;
+            transmitter.SolarDistance = solarDistance;
             transmitter.NuclearPower = totalNuclearPower;
             transmitter.SolarPower = totalSolarPower;
             transmitter.PowerCapacity = totalPowerCapacity;
@@ -975,6 +1018,7 @@ namespace FNPlugin.Beamedpower
                                 partId = new Guid(partId),
                                 count = 1,
                                 apertureSum = aperture,
+                                diameterSum = diameter,
                                 powerCapacity = powerCapacity,
                                 wavelength = wavelength,
                                 minWavelength = relayWavelenghtMin,
@@ -987,7 +1031,10 @@ namespace FNPlugin.Beamedpower
                         {
                             relayData.count++;
                             relayData.apertureSum += aperture;
+                            relayData.diameterSum += diameter;
                             relayData.powerCapacity += powerCapacity;
+                            relayData.minWavelength = Math.Min(relayData.minWavelength, relayWavelenghtMin);
+                            relayData.maxWavelength = Math.Max(relayData.maxWavelength, relayWavelenghtMax);
                         }
                     }
                 }

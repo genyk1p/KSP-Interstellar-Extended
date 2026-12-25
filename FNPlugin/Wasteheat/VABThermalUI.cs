@@ -202,6 +202,8 @@ namespace FNPlugin.Wasteheat
             Row(Localizer.Format("#LOC_KSPIE_EditorHeat_Reactors"), (result.ReactorPowerRatio * 100).ToString("F0") + " %", _right);
             if (result.PlasmaUpkeepMW > 0)
                 Row(Localizer.Format("#LOC_KSPIE_EditorHeat_PlasmaUpkeep"), Power(result.PlasmaUpkeepMW), _right);
+            if (result.FactoryMW > 0)
+                Row(Localizer.Format("#LOC_KSPIE_EditorHeat_Factories"), Power(result.FactoryHeatMW), _right);
             Row(Localizer.Format("#LOC_KSPIE_EditorHeat_Bar"), (fill * 100).ToString("F0") + " %", fill >= 0.95 ? _red : fill >= 0.9 ? _yellow : _right);
             Row(Localizer.Format("#LOC_KSPIE_EditorHeat_WasteHeat"), Power(state.WasteHeatMW), _right);
 

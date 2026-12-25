@@ -26,7 +26,11 @@ namespace InterstellarFuelSwitch
             if (resource != null && resource.maxAmount > 0)
             {
                 var ratio = Math.Min(1, resource.amount / resource.maxAmount);
-                var newMaxAmount = bufferSize * (double)(decimal)TimeWarp.fixedDeltaTime * 50;
+                // fork: with Kerbalism ElectricCharge is a store counted as it is, at any warp: a buffer growing with the step and keeping its fill
+                // made 200 000 EC out of 200 at ×1000. KSPIE's own machines take megajoules, which their manager buffers by itself
+                var newMaxAmount = resourceName == "ElectricCharge" && Kerbalism.IsLoaded
+                    ? bufferSize
+                    : bufferSize * (double)(decimal)TimeWarp.fixedDeltaTime * 50;
                 resource.maxAmount = IsValidNumber(newMaxAmount) ? newMaxAmount : resource.maxAmount;
                 var newAmount = resource.maxAmount * ratio;
                 resource.amount = IsValidNumber(newAmount) ? newAmount : resource.amount;

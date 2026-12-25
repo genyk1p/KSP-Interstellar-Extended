@@ -43,21 +43,27 @@ namespace FNPlugin.Beamedpower
             }
         }
 
+        /// <summary>
+        /// Fork: the distance to the star, m, at which <see cref="SolarPower"/> was measured; 0 — it is measured now, on a loaded vessel.
+        /// </summary>
+        public double SolarDistance { get; set; }
+
+        /// <summary>
+        /// Fork: how much of <see cref="SolarPower"/> there is now: 0 in shadow; on an unloaded vessel it follows the distance to the star. Upstream
+        /// divided by the square of the distance over the orbit of stock Kerbin; the panels had counted the distance already.
+        /// </summary>
+        public double SolarFactor()
+        {
+            if (!vessel.LineOfSightToSun(LocalStar)) return 0;
+            if (!(SolarDistance > 0)) return 1;
+            var now = Vector3d.Distance(vessel.GetVesselPos(), LocalStar.position);
+            return now > 0 ? SolarDistance * SolarDistance / (now * now) : 1;
+        }
+
         public double getAvailablePowerInKW()
         {
-            double power = 0;
-            if (solar_power > 0.001 && vessel.LineOfSightToSun(LocalStar))
-            {
-                var distanceBetweenVesselAndSun = Vector3d.Distance(vessel.GetVesselPos(), LocalStar.position);
-                double inv_square_mult = Math.Pow(distanceBetweenVesselAndSun, 2) / Math.Pow(Constants.GameConstants.kerbin_sun_distance, 2);
-                power = solar_power / inv_square_mult;
-            }
-
-            power += nuclear_power;
-
-            var finalpower = Math.Min(1000 * power_capacity, power);
-
-            return finalpower;
+            var power = nuclear_power + (solar_power > 0.001 ? solar_power * SolarFactor() : 0);
+            return Math.Min(1000 * power_capacity, power);
         }
 
         public double getAvailablePowerInMW()

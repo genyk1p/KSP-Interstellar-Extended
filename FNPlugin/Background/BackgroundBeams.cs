@@ -55,9 +55,8 @@ namespace FNPlugin.Background
         public const string FacingEfficiencyExponent = "bgFacingEfficiencyExponent";
         public const string SpotsizeNormalizationExponent = "bgSpotsizeNormalizationExponent";
         public const string CanBeActiveInAtmosphere = "bgCanBeActiveInAtmosphere";
-        /// <summary>"min:max:electric%:thermal%;…"; a single entry when the band is switched in the editor (used for every wavelength).</summary>
+        /// <summary>"min:max:electric%:thermal%;…"; a single entry when the band is switched in the editor. A wave outside them is not received.</summary>
         public const string Bands = "bgBands";
-        public const string SingleBand = "bgSingleBand";
 
         public static string WriteBands(IEnumerable<double[]> bands)
         {
@@ -78,7 +77,6 @@ namespace FNPlugin.Background
             /// <summary>Index of its module in the part (a part may carry two receiver modules).</summary>
             public int ModuleIndex;
             public bool Thermal;
-            public bool SingleBand;
             public double Capacity, BeamCapacity, ElectricFactorValue, Minimum, HotBath;
             public readonly List<BeamBand> BandList = new List<BeamBand>();
             /// <summary>Index of its pseudo-reactor in the vessel spec (thermal mode), else −1.</summary>
@@ -127,7 +125,6 @@ namespace FNPlugin.Background
                 ModuleIndex = part.modules.FindIndex(module => module.moduleValues == node),
                 Vessel = vessel,
                 Thermal = BackgroundConsumers.GetBool(node, ThermalMode),
-                SingleBand = BackgroundConsumers.GetBool(node, SingleBand),
                 Capacity = Math.Max(0, capacity),
                 BeamCapacity = Math.Max(0, beamCapacity),
                 ElectricFactorValue = Math.Max(0, Math.Min(1, Get(ElectricFactor, 1))),
@@ -193,8 +190,8 @@ namespace FNPlugin.Background
             public double ReceivedMW;
             /// <summary>Conversion heat at full use, MW.</summary>
             public double ConversionHeatMW;
-            /// <summary>Received power per transmitter vessel, MW (what counts against it for the other receivers).</summary>
-            public readonly List<KeyValuePair<Guid, double>> ReceivedByTransmitter = new List<KeyValuePair<Guid, double>>();
+            /// <summary>What it takes of each transmitter vessel's beam, MW at its input (what counts against it for the other receivers).</summary>
+            public readonly List<KeyValuePair<Guid, double>> InputByTransmitter = new List<KeyValuePair<Guid, double>>();
             /// <summary>Computed now from KSPIE's lists (not the last intake standing in): <see cref="Commit"/> records it.</summary>
             public bool Fresh;
 
@@ -206,7 +203,7 @@ namespace FNPlugin.Background
             public Intake CopyFor(Receiver receiver)
             {
                 var copy = new Intake { Receiver = receiver, ReceivedMW = ReceivedMW, ConversionHeatMW = ConversionHeatMW };
-                copy.ReceivedByTransmitter.AddRange(ReceivedByTransmitter);
+                copy.InputByTransmitter.AddRange(InputByTransmitter);
                 return copy;
             }
         }
@@ -254,30 +251,20 @@ namespace FNPlugin.Background
             try
             {
                 var intake = new Intake { Receiver = receiver };
+                var room = receiver.BeamCapacity;       // of all the transmitters together
                 foreach (var connected in InterstellarBeamedPowerHelper.GetConnectedTransmitters(receiver))
                 {
                     var transmitter = connected.Key;
-                    var route = connected.Value.Key;
-                    var relays = connected.Value.Value;
-                    if (transmitter?.Vessel == null || route == null) continue;
-
-                    var transmitPower = transmitter.getAvailablePowerInMW();
-                    var relayCapacity = relays != null && relays.Count > 0 ? relays.Min(m => m.PowerCapacity) : double.PositiveInfinity;
-                    var networkCapacity = Math.Min(transmitPower, relayCapacity);
                     var usedByOthers = Usage.UsedByOthers(transmitter.Vessel.id, key, CountsAsUnloaded)
                         + BeamedPowerReceiver.GetEnumeratedPowerFromSatelliteForAllLoadedVessels(transmitter, null);
-                    var remaining = Math.Max(0, networkCapacity - usedByOthers);
-
-                    var beams = transmitter.SupportedTransmitWavelengths
-                        .Select(b => new IncomingBeam { Wavelength = b.wavelength, PowerMW = (b.nuclearPower + b.solarPower) * 0.001 })
-                        .ToList();
-                    var fromTransmitter = BeamReception.FromTransmitter(beams, route.Efficiency, relayCapacity, remaining,
-                        receiver.BandList, receiver.SingleBand, receiver.Thermal, receiver.BeamCapacity);
+                    var fromTransmitter = BeamReception.FromTransmitter(InterstellarBeamedPowerHelper.Beams(transmitter, connected.Value),
+                        transmitter.getAvailablePowerInMW(), usedByOthers, receiver.BandList, receiver.Thermal, room);
                     if (!(fromTransmitter.ReceivedMW > 0)) continue;
 
+                    room -= fromTransmitter.ReceivedMW;
                     intake.ReceivedMW += fromTransmitter.ReceivedMW;
                     intake.ConversionHeatMW += fromTransmitter.ConversionHeatMW;
-                    intake.ReceivedByTransmitter.Add(new KeyValuePair<Guid, double>(transmitter.Vessel.id, fromTransmitter.ReceivedMW));
+                    intake.InputByTransmitter.Add(new KeyValuePair<Guid, double>(transmitter.Vessel.id, fromTransmitter.InputMW));
                 }
                 intake.Fresh = true;
                 FailureLogged.Remove(key);
@@ -300,7 +287,7 @@ namespace FNPlugin.Background
         {
             if (intake == null || !intake.Fresh || intake.Receiver?.Vessel == null) return;
             var key = Key(intake.Receiver);
-            Usage.Set(key, intake.ReceivedByTransmitter);
+            Usage.Set(key, intake.InputByTransmitter);
             LastIntakes[key] = intake;
         }
 

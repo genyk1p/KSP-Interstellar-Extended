@@ -84,6 +84,10 @@ namespace FNPlugin.Refinery.Activity
 
         public override void UpdateFrame(double rateMultiplier, double powerFraction, double productionModifier, bool allowOverflow, double fixedDeltaTime, bool isStartup = false)
         {
+            // the stock now: upstream kept what the window last read, and with it closed took the nitrogen without hydrogen
+            HasActivityRequirements();
+            _ammoniaProductionRate = 0;
+
             _effectiveMaxPowerRequirements = PowerRequirements * productionModifier;
             _current_power = powerFraction * _effectiveMaxPowerRequirements;
             _current_rate = CurrentPower / EnergyPerTon;
@@ -184,11 +188,11 @@ namespace FNPlugin.Refinery.Activity
         public override void PrintMissingResources()
         {
             if (!HasAccessToHydrogen())
-                ScreenMessages.PostScreenMessage(Localizer.Format("#LOC_KSPIE_HaberProcess_Postmsg1") + " " + ResourceSettings.Config.HydrogenLqd, 3.0f, ScreenMessageStyle.UPPER_CENTER);//Missing
+                ScreenMessages.PostScreenMessage(Localizer.Format("#LOC_KSPIE_HaberProcess_Postmsg1") + " " + ResourceSettings.Config.HydrogenGas, 3.0f, ScreenMessageStyle.UPPER_CENTER);//Missing
             if (!HasAccessToNitrogen())
-                ScreenMessages.PostScreenMessage(Localizer.Format("#LOC_KSPIE_HaberProcess_Postmsg1") + " " + ResourceSettings.Config.NitrogenLqd, 3.0f, ScreenMessageStyle.UPPER_CENTER);//Missing
+                ScreenMessages.PostScreenMessage(Localizer.Format("#LOC_KSPIE_HaberProcess_Postmsg1") + " " + ResourceSettings.Config.NitrogenGas, 3.0f, ScreenMessageStyle.UPPER_CENTER);//Missing
             if (!HasSpareCapacityAmmonia())
-                ScreenMessages.PostScreenMessage(Localizer.Format("#LOC_KSPIE_HaberProcess_Postmsg2") + " " + ResourceSettings.Config.AmmoniaLqd, 3.0f, ScreenMessageStyle.UPPER_CENTER);//No Spare Capacity
+                ScreenMessages.PostScreenMessage(Localizer.Format("#LOC_KSPIE_HaberProcess_Postmsg2") + " " + ResourceSettings.Config.AmmoniaGas, 3.0f, ScreenMessageStyle.UPPER_CENTER);//No Spare Capacity
         }
     }
 }

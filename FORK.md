@@ -114,9 +114,7 @@ commit `3b495342` (upstream master on 2026-10-31).
   vessel the ISRU refinery, the universal drill, the regolith collector, the antimatter and metallic hydrogen factories
   and the antimatter collector run in the same Kerbalism step as the reactors. The refinery runs its activity's own
   `UpdateFrame` on a ledger of the vessel's stock (after the reactors' share of the step): every resource call of the 19
-  activities goes through `RefineryResources` (loaded: the part's calls, unchanged; background: the ledger), and the
-  crossfeed of the part is kept (a resource the part could not reach through crossfeed when saved — `bgUnreachable` —
-  is empty for the crossfeed-bound calls, as in the game). The other modules write at save time what they take and
+  activities goes through `RefineryResources` (loaded: the open tanks of the whole vessel; background: the ledger). The other modules write at save time what they take and
   make per second at full power where they are (`bgInputs`, `bgOutputs`; the antimatter collector averaged over the
   orbit, as its catch-up); the step scales that by the power received. The factories and the transmitter ask, as
   loaded, for slider × min(capacity, the plant's stable supply) — the generators' maximum at the radiators' working
@@ -152,7 +150,7 @@ commit `3b495342` (upstream master on 2026-10-31).
 - Beamed power in the background (step A3; `Background/BackgroundBeams.cs`, `Background/Core/BeamReception.cs`,
   `Background/Core/BeamRules.cs`): an unloaded transmitter is a consumer of its vessel's power (slider × min(capacity,
   stable supply), as loaded; heat 1 − efficiency): its reactors burn fuel for the beam step by step, and the step writes
-  the beam into the transmitter's node (`nuclear_power`, less the saved `solar_power`, as FixedUpdate), where KSPIE's
+  the beam into the transmitter's node (`nuclear_power`; the panels' part is left out of the saved demand, as FixedUpdate), where KSPIE's
   BeamedPowerSources reads unloaded transmitters for the receivers — the beam follows the transmitter's power (fuel
   out: no beam). The saved `solar_power` stays (KSPIE beams the solar cells' power even with Kerbalism, where they give
   no megajoules, and scales it by the sun when unloaded); a broken beam generator beams nothing. Upstream, an unloaded transmitter kept
@@ -160,7 +158,7 @@ commit `3b495342` (upstream master on 2026-10-31).
   its own node. An unloaded receiver finds its routes with KSPIE's own InterstellarBeamedPowerHelper.GetConnectedTransmitters
   (its orientation from the snapshot: the helper takes an `IBeamedPowerReceiverOrientation` where it used the part
   transform) and takes from each transmitter what CalculateInputPower would (`BeamReception`). Unloaded receivers count
-  each other's last received power against a transmitter (Kerbalism runs unloaded vessels one at a time; recorded
+  each other's last power taken from a transmitter (what came into the receiver) against it (Kerbalism runs unloaded vessels one at a time; recorded
   once the step succeeded, per receiver module — a part may carry two), as loaded receivers count each other (whose
   count is added); loaded receivers do not see what unloaded ones take. An electric
   mode receiver gives megajoules, used before the reactors; a thermal mode receiver is a fuel-less pseudo-reactor its
