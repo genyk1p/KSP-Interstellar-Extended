@@ -537,6 +537,9 @@ commit `3b495342` (upstream master on 2026-10-31).
     holds 1.5) and a small module that turns its old contents over (`IFSOldResourceTank`); MEMLander has no such setup any more — it has monopropellant of its own, and B9PartSwitch takes a resource
     of any of its setups off the part in the others; the peroxide process makes MonoPropellant;
   - the names of setups and fuels lose the mark of gender («Монотопливо^N» in the menus in Russian).
+- Three parts whose numbers were copied from another part (todo/parts-honesty-tz.md of the main project, 2026-12-25). `ISRUProcessor/ExtractorLarge.cfg`: `basePartMass` of both fuel switches is
+  the part's own 6 t — with 3 t in each the two switches took the whole mass away and the processor weighed nothing. `HexAssembly/sabatier.cfg`: the second switch 0.5, the part weighed 3 t.
+  `HexAssembly/tank.cfg`: 18 gases had 19 amounts, and xenon got 250 000 units — 25 t in a bottle of 60 kg; now 14 700 (1.47 t, the same 250 m³ of gas as the others).
 
 ## Merged upstream after 1.29.6 and not released (included here)
 
