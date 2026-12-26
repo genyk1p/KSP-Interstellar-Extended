@@ -288,11 +288,16 @@ namespace FNPlugin.Propulsion
 
             selectedTank = selectedFuel;
             selectedTankName = FuelConfigurations[selectedFuel].ConfigName;
+
+            // the stock delta-v window and other mods count again only when told (the chooser itself keeps silent)
+            if (EditorLogic.fetch != null && EditorLogic.fetch.ship != null)
+                GameEvents.onEditorShipModified.Fire(EditorLogic.fetch.ship);
         }
 
         public void SymmetricUpdateEditorGUI(BaseField field, object oldFieldValueObj)
         {
             UpdateFromGUI(field, oldFieldValueObj);
+            UpdateFuel();   // the twin's own propellants: nothing else sets them in the editor
             selectedTank = selectedFuel;
             selectedTankName = FuelConfigurations[selectedFuel].ConfigName;
         }

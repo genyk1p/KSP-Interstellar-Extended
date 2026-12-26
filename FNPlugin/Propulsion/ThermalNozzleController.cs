@@ -926,6 +926,7 @@ namespace FNPlugin.Propulsion
             if (!HighLogic.LoadedSceneIsEditor) return;
 
             EstimateEditorPerformance();
+            TellEditor();
 
             UpdateRadiusModifier();
 
@@ -1504,6 +1505,24 @@ namespace FNPlugin.Propulsion
         public double GetNozzleFlowRate()
         {
             return AttachedEngine.isOperational ? maxFuelFlowRate : 0;
+        }
+
+        private float _toldThrust = float.NaN, _toldAt;
+        private double _toldIsp;
+
+        /// <summary>
+        /// The estimates of the hangar are written into the engine every frame; the stock delta-v window and other mods count again only when told of a
+        /// change: told once, when the thrust or the Isp has moved by over 0.1 % (another propellant, another reactor), at most twice a second.
+        /// </summary>
+        private void TellEditor()
+        {
+            if (AttachedEngine == null || part == null || EditorLogic.fetch == null || EditorLogic.fetch.ship == null || !EditorLogic.fetch.ship.parts.Contains(part)) return;
+            if (Math.Abs(maxThrustOnEngine - _toldThrust) <= 0.001 * _toldThrust && Math.Abs(_maxISP - _toldIsp) <= 0.001 * _toldIsp) return;
+            if (Time.realtimeSinceStartup - _toldAt < 0.5f) return;
+            _toldAt = Time.realtimeSinceStartup;
+            _toldThrust = maxThrustOnEngine;
+            _toldIsp = _maxISP;
+            GameEvents.onEditorShipModified.Fire(EditorLogic.fetch.ship);
         }
 
         public void EstimateEditorPerformance()
