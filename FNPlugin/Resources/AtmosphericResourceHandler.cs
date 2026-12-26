@@ -10,6 +10,20 @@ namespace FNPlugin.Resources
         private static readonly Dictionary<int, Dictionary<string, AtmosphericResource>> AtmosphericResourceByBodyId = new Dictionary<int, Dictionary<string, AtmosphericResource>>();
         private static readonly Dictionary<string, Dictionary<string, AtmosphericResource>> AtmosphericResourceByBodyName = new Dictionary<string, Dictionary<string, AtmosphericResource>>();
 
+        // fork: what the tables do not have comes from the resource maps of the game, and those are dealt by the seed of the save (and its abundance): the
+        // air found in one save is not the air of the next one opened
+        private static KeyValuePair<int, float> _dealtBy;
+
+        private static void ForgetOtherSave()
+        {
+            var settings = ResourceScenario.Instance?.gameSettings;
+            var now = new KeyValuePair<int, float>(settings?.Seed ?? int.MinValue, HighLogic.CurrentGame?.Parameters?.Difficulty.ResourceAbundance ?? 1f);
+            if (now.Key == _dealtBy.Key && now.Value.Equals(_dealtBy.Value)) return;
+            _dealtBy = now;
+            AtmosphericResourceByBodyId.Clear();
+            AtmosphericResourceByBodyName.Clear();
+        }
+
         public static double GetAtmosphericResourceContent(CelestialBody body, string resourceName)
         {
             var bodyAtmosphericComposition = GetAtmosphericCompositionForBody(body);
@@ -83,6 +97,8 @@ namespace FNPlugin.Resources
 
         public static Dictionary<string, AtmosphericResource> GetAtmosphericCompositionForBody(CelestialBody body)
         {
+            ForgetOtherSave();
+
             // first attempt to lookup if its already stored
             if (AtmosphericResourceByBodyId.TryGetValue(body.flightGlobalsIndex, out var bodyAtmosphericComposition))
                 return bodyAtmosphericComposition;
@@ -112,8 +128,8 @@ namespace FNPlugin.Resources
                 AddMissingStockResources(body, bodyAtmosphericComposition);
 
                 // add to dictionaries for future reference
-                AtmosphericResourceByBodyId.Add(body.flightGlobalsIndex, bodyAtmosphericComposition);
-                AtmosphericResourceByBodyName.Add(body.name, bodyAtmosphericComposition);
+                AtmosphericResourceByBodyId[body.flightGlobalsIndex] = bodyAtmosphericComposition;
+                AtmosphericResourceByBodyName[body.name] = bodyAtmosphericComposition;   // fork: may be there already, as the template of another body
 
                 Debug.Log("[KSPI]: Successfully Finished loading atmospheric composition for " + body.name);
                 return bodyAtmosphericComposition;

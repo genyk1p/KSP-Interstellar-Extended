@@ -158,8 +158,12 @@ namespace FNPlugin.Resources
                 _loopingAnimation.Toggle();
 
             // first check available hydrogen, and the room for what it is made into
-            part.GetConnectedResourceTotals(_liquidHydrogenDefinition.id, out double amount, out double maxAmount);
-            if (amount <= 0 || RoomFor(_metallicHydrogenDefinition, ResourceFlowMode.STAGE_PRIORITY_FLOW) <= 0)
+            // (fork: in the tanks Produce takes it from; upstream looked only at those joined to the part)
+            part.GetConnectedResourceTotals(_liquidHydrogenDefinition.id, ResourceFlowMode.STAGE_PRIORITY_FLOW, out double amount, out double maxAmount);
+            var fullStep = UnitsInTon(powerPercentage * 0.01 * powerCapacity * powerRequirementMultiplier * efficiency) * TimeWarp.fixedDeltaTime;
+            var share = Math.Min(RoomShare(_metallicHydrogenDefinition, ResourceFlowMode.STAGE_PRIORITY_FLOW, fullStep / _metallicHydrogenDefinition.density),
+                fullStep > 0 ? Math.Min(1, amount * _liquidHydrogenDefinition.density / fullStep) : 1);
+            if (share <= 0)
             {
                 megajoulesPerSecond = 0;
                 productionRate = 0;
@@ -171,7 +175,7 @@ namespace FNPlugin.Resources
 
             var effectiveResourceThrottling = resourceBarRatio > 1d / 3d ? 1 : resourceBarRatio * 3;
 
-            var requestedPower = powerPercentage * 0.01 * Math.Min(powerCapacity * powerRequirementMultiplier, effectiveResourceThrottling * availablePower);
+            var requestedPower = powerPercentage * 0.01 * Math.Min(powerCapacity * powerRequirementMultiplier * share, effectiveResourceThrottling * availablePower);
 
             var receivedPower = CheatOptions.InfiniteElectricity
                 ? requestedPower
@@ -185,9 +189,12 @@ namespace FNPlugin.Resources
             Produce(megajoulesPerSecond, TimeWarp.fixedDeltaTime);
         }
 
+        /// <summary>Tonnes of hydrogen pressed a second by this effective power, MW.</summary>
+        private double UnitsInTon(double effectivePowerMegajoulesPerSecond) => effectivePowerMegajoulesPerSecond / 1000 / 216 / powerRequirementMultiplier;
+
         private void Produce(double effectivePowerMegajoulesPerSecond, double fixedDeltaTime)
         {
-            var unitsInTon = effectivePowerMegajoulesPerSecond / 1000 / 216 / powerRequirementMultiplier;
+            var unitsInTon = UnitsInTon(effectivePowerMegajoulesPerSecond);
 
             var inputResourceInLiter = unitsInTon / _liquidHydrogenDefinition.density * fixedDeltaTime;
 

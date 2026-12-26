@@ -49,7 +49,7 @@ namespace FNPlugin.Refinery.Activity
             _current_power = PowerRequirements * rateMultiplier;
             _current_rate = CurrentPower / EnergyPerTon;
             double uf4Fraction = _current_rate * 1.24597 / _uraniumTetrafluorideDensity;
-            double ammoniaFraction = _current_rate * 0.901 / _ammoniaDensity;
+            double ammoniaFraction = _current_rate * 0.0901 / _ammoniaDensity;   // fork: 3 UF4 + 4 NH3 -> 3 UN + 12 HF + 1/2 N2, 4 x 17.031 / (3 x 252.04); upstream 0.901
 
             _hasTetrafluoride = _resources.GetResourceAvailable(ResourceSettings.Config.UraniumTetraflouride) > 0;
             _hasAmmonia = _resources.GetResourceAvailable(ResourceSettings.Config.AmmoniaLqd) > 0;

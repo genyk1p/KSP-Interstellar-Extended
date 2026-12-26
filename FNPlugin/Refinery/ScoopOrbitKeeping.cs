@@ -377,12 +377,19 @@ namespace FNPlugin.Refinery
             else if (State == ScoopState.WaitDocked && Settled && OrbitStands(ScoopConfig.Numbers)) SetState(ScoopState.Working);
         }
 
-        /// <summary>The force at the ends of the orbit is the recorded one, at the same body; else it stops with the reason. Not asked while a ship is docked.</summary>
+        /// <summary>The force at the ends of the orbit is the recorded one, at the same body, and its air is the recorded one; else it stops with the
+        /// reason. Not asked while a ship is docked.</summary>
         private bool OrbitStands(ScoopNumbers n)
         {
             if (vessel.mainBody.name != scoopBody || vessel.situation == Vessel.Situations.ESCAPING)
             {
                 Stop(ScoopTexts.L("Stop_OtherBody"));
+                return false;
+            }
+            // the gas was split by the tables of the day it was switched on: an update of the mod may have put them right since
+            if (!ScoopRules.SameAir(ScoopRules.Read(scoopGas), _process.Composition(vessel.mainBody)))
+            {
+                Stop(ScoopTexts.L("Stop_Air"));
                 return false;
             }
             var pass = ScoopPass.Over(AtmosphereProcessor.OrbitAirOf(vessel), h => Density(vessel.mainBody, h), AreaOf(_dishParts), 0);

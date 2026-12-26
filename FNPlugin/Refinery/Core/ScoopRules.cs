@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Globalization;
 using System.Text;
 
@@ -225,6 +226,23 @@ namespace FNPlugin.Refinery.Core
                 rates[entry.Substring(0, at)] = rate;
             }
             return rates;
+        }
+
+        /// <summary>Whether the recorded gas is split as the body's air is by the tables of now: every share within a twentieth of itself (a trace of
+        /// helium-3 is what the gas is collected for). Nothing to compare — yes.</summary>
+        public static bool SameAir(IDictionary<string, double> gas, IDictionary<string, double> air)
+        {
+            double all = gas.Values.Sum(), whole = air.Values.Sum();
+            if (!(all > 0) || !(whole > 0)) return true;
+            foreach (var name in gas.Keys.Union(air.Keys))
+            {
+                gas.TryGetValue(name, out var g);
+                air.TryGetValue(name, out var a);
+                g /= all;
+                a /= whole;
+                if (Math.Abs(g - a) > 0.05 * Math.Max(g, a)) return false;
+            }
+            return true;
         }
 
         /// <summary>The gas less what the engine eats, t/s by resource (СГ4: the engine eats of the collected first).</summary>

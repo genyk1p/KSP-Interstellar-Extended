@@ -747,15 +747,9 @@ namespace FNPlugin.Reactors
             if (CheatOptions.InfinitePropellant)
                 return true;
 
-            var hasAllFuels = true;
-            foreach (var fuel in currentFuelVariantsSorted.First().ReactorFuels)
-            {
-                if (!(GetFuelRatio(fuel, FuelEfficiency, NormalisedMaximumPower) < 1)) continue;
-
-                hasAllFuels = false;
-                break;
-            }
-            return hasAllFuels;
+            // fork: any variant of the mode will do. Upstream asked of the first in the order of its fuel for the power of now, and a cold fusion reactor has none:
+            // the order was that of the file, and a mode whose first variant (lithium deuteride) was not aboard was skipped with deuterium and tritium in the tanks
+            return currentFuelVariantsSorted.Any(variant => variant.ReactorFuels.All(fuel => GetFuelRatio(fuel, FuelEfficiency, NormalisedMaximumPower) >= 1));
         }
 
         private void DetermineChargedParticleUtilizationRatio()

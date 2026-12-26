@@ -21,34 +21,35 @@ namespace FNPlugin.Refinery.Activity
             EnergyPerTon = PluginSettings.Config.AtmosphereSeparationDefaultEnergyPerTon;
         }
 
-        // persistent
-        [KSPField(isPersistant = true)] protected int lastBodyID = -1; // ID of the last body. Allows us to skip some expensive calls
+        // fork: the air is looked up anew after every load. Upstream saved it with a dish (a MODULE in the part cfg): a ship that stayed at its body
+        // went on collecting the gas of the tables it was saved with, whatever the tables said since
+        protected int lastBodyID = -1; // ID of the last body. Allows us to skip some expensive calls
         [KSPField(isPersistant = true)] protected bool isDeployed;
 
         /* Individual percentages of all consituents of the local atmosphere. These are bound to be found in different
-         * concentrations in all atmospheres. These are persistent because getting them every update through
-         * the functions (see way below) would be wasteful. I'm placing them up here to make them easier to spot.
+         * concentrations in all atmospheres. Kept because getting them every update through the functions (see way
+         * below) would be wasteful; not saved (see lastBodyID). I'm placing them up here to make them easier to spot.
          */
 
-        [KSPField(isPersistant = true)] protected double _ammoniaPercentage;
-        [KSPField(isPersistant = true)] protected double _argonPercentage; // percentage of argon in the local atmosphere
-        [KSPField(isPersistant = true)] protected double _chlorinePercentage;
-        [KSPField(isPersistant = true)] protected double _dioxidePercentage; // percentage of carbon dioxide in the local atmosphere
-        [KSPField(isPersistant = true)] protected double _helium3Percentage; // etc.
-        [KSPField(isPersistant = true)] protected double _helium4Percentage;
-        [KSPField(isPersistant = true)] protected double _hydrogenPercentage;
-        [KSPField(isPersistant = true)] protected double _methanePercentage;
-        [KSPField(isPersistant = true)] protected double _monoxidePercentage;
-        [KSPField(isPersistant = true)] protected double _neonPercentage;
-        [KSPField(isPersistant = true)] protected double _nitrogenPercentage;
-        [KSPField(isPersistant = true)] protected double _nitrogen15Percentage;
-        [KSPField(isPersistant = true)] protected double _oxygenPercentage;
-        [KSPField(isPersistant = true)] protected double _waterPercentage;
-        [KSPField(isPersistant = true)] protected double _heavywaterPercentage;
-        [KSPField(isPersistant = true)] protected double _xenonPercentage;
-        [KSPField(isPersistant = true)] protected double _deuteriumPercentage;
-        [KSPField(isPersistant = true)] protected double _kryptonPercentage;
-        [KSPField(isPersistant = true)] protected double _sodiumPercentage;
+        protected double _ammoniaPercentage;
+        protected double _argonPercentage; // percentage of argon in the local atmosphere
+        protected double _chlorinePercentage;
+        protected double _dioxidePercentage; // percentage of carbon dioxide in the local atmosphere
+        protected double _helium3Percentage; // etc.
+        protected double _helium4Percentage;
+        protected double _hydrogenPercentage;
+        protected double _methanePercentage;
+        protected double _monoxidePercentage;
+        protected double _neonPercentage;
+        protected double _nitrogenPercentage;
+        protected double _nitrogen15Percentage;
+        protected double _oxygenPercentage;
+        protected double _waterPercentage;
+        protected double _heavywaterPercentage;
+        protected double _xenonPercentage;
+        protected double _deuteriumPercentage;
+        protected double _kryptonPercentage;
+        protected double _sodiumPercentage;
 
         [KSPField(guiActive = true, guiActiveEditor = true, guiName = "#LOC_KSPIE_AtmosphericExtractor_SurfaceArea", guiFormat = "F3")]//Surface Area
         public double surfaceArea = 1;
@@ -60,10 +61,6 @@ namespace FNPlugin.Refinery.Activity
         [KSPField] public float animSpeed = 0.1f;
 
         private float normalizedTime = -1;
-        // not persistent on purpose: EnergyPerTon is not saved (the constructor resets it to the default), so ApplyComposition
-        // must run once after every load even when the body has not changed — a processor that is a MODULE in the part cfg
-        // keeps lastBodyID; this also normalises shares saved before chem 2.7
-        private bool _compositionApplied;
         private double _fixedConsumptionRate;
         private double _consumptionStorageRatio;
         private double _intakeModifier;
@@ -384,8 +381,6 @@ namespace FNPlugin.Refinery.Activity
                 {
                     Debug.Log("[KSPI]: looking up Atmosphere contents for " + body.name);
 
-                    // persistent only when AtmosphereProcessor is a MODULE in the part cfg; the activity InterstellarRefinery makes
-                    // with new saves nothing and looks these up again after every load
                     _ammoniaPercentage = AtmosphericResourceHandler.GetAtmosphericResourceContent(body, _ammoniaResourceName);
                     _argonPercentage = AtmosphericResourceHandler.GetAtmosphericResourceContent(body, _argonResourceName);
                     _chlorinePercentage = AtmosphericResourceHandler.GetAtmosphericResourceContent(body, _chlorineResourceName);
@@ -416,8 +411,6 @@ namespace FNPlugin.Refinery.Activity
                     ApplyComposition();
                 }
             }
-            else if (!_compositionApplied)
-                ApplyComposition();
         }
 
         /// <summary>The body's gases this process stores and their shares by mass, 1 in all (or less: what it does not store); EnergyPerTon is for them.</summary>
@@ -678,8 +671,7 @@ namespace FNPlugin.Refinery.Activity
         /// chem-tz 2.7 (2), KR2, KR4: shares of the 19 products this extractor makes, scaled to a sum of 1 when the body's
         /// table gives more (isotopes and water are listed on top of the main gases), and EnergyPerTon as the sum of each
         /// share times the liquefaction price of its product, MJ per ton of atmosphere. Without known products — the default.
-        /// Called on every body change, and once per module life when the first frame is on the saved body: EnergyPerTon is not
-        /// saved, and shares saved before chem 2.7 get normalised.
+        /// Called on every body change, the first after a load too: neither the shares nor EnergyPerTon are saved.
         /// </summary>
         private void ApplyComposition()
         {
@@ -737,7 +729,6 @@ namespace FNPlugin.Refinery.Activity
 
             // a zero would divide the rate by zero in ExtractAir
             EnergyPerTon = energyPerTon > 0 ? energyPerTon : other;
-            _compositionApplied = true;
         }
 
         public override void UpdateGUI()

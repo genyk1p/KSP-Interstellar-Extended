@@ -51,12 +51,16 @@ namespace FNPlugin.Refinery
             _efficiency = Math.Min(_efficiency, GameConstants.antimatter_production_efficiency_cap);
         }
 
+        /// <summary>Units of antimatter this energy makes, MJ.</summary>
+        public double UnitsOf(double energyInMegajoules) => _antimatterDefinition == null ? 0 :
+            energyInMegajoules * 1E6 / GameConstants.lightSpeedSquared / 2000 / _antimatterDefinition.density * _efficiency;
+
         public void Produce(double energyProvidedInMegajoules)
         {
             if (energyProvidedInMegajoules <= 0)
                 return;
 
-            double antimatterUnits = energyProvidedInMegajoules * 1E6 / GameConstants.lightSpeedSquared / 2000 / _antimatterDefinition.density * _efficiency;
+            double antimatterUnits = UnitsOf(energyProvidedInMegajoules);
 
             _current_rate = -_part.RequestResource(_antimatterDefinition.id, -antimatterUnits, ResourceFlowMode.STAGE_PRIORITY_FLOW);
             Trial?.Add(TrialProcess, _antimatterDefinition.name, _current_rate);   // units stored

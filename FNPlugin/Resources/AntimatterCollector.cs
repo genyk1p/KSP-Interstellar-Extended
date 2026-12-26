@@ -120,7 +120,8 @@ namespace FNPlugin.Resources
             }
 
             // fork: nowhere to put it — no power taken; the time away is not carried over to when there is room
-            if (RoomFor(_antimatterDef, ResourceFlowMode.STACK_PRIORITY_SEARCH) <= 0)
+            var share = RoomShare(_antimatterDef, ResourceFlowMode.STACK_PRIORITY_SEARCH, flux * TimeWarp.fixedDeltaTime + _offlineResource);
+            if (share <= 0)
             {
                 _effectiveFlux = 0;
                 _offlineResource = 0;
@@ -128,7 +129,7 @@ namespace FNPlugin.Resources
                 return;
             }
 
-            double receivedPowerKW = ConsumeMegawatts(powerReqKW / GameConstants.ecPerMJ, true, false, true) * GameConstants.ecPerMJ;
+            double receivedPowerKW = ConsumeMegawatts(powerReqKW * share / GameConstants.ecPerMJ, true, false, true) * GameConstants.ecPerMJ;
             double powerRatio = powerReqKW > 0.0 ? receivedPowerKW / powerReqKW : 0.0;
 
             _effectiveFlux = powerRatio * flux;

@@ -250,7 +250,8 @@ commit `3b495342` (upstream master on 2026-10-31).
   the reactor threw on every FixedUpdate.
 - `build.ps1 -Deploy -NoBuild`: install the last build only (used by the MCP tool restart_game). The deploy installs
   `GameData/WarpPlugin`, the two DLLs and, since 2026-11-29, `InterstellarFuelSwitch.dll` (below); the IFS configs,
-  models and localization and PhotonSail in the game are the CKAN ones. It copies over the installed WarpPlugin and
+  models and localization and PhotonSail in the game are the CKAN ones (new texts of the fork's FuelSwitch code go to
+  `WarpPlugin/Localization/FuelSwitch`: in the IFS folder they never reach the game). It copies over the installed WarpPlugin and
   never deletes: a file removed or renamed in the fork stays in the game (e.g. `Parts/FuelTank/CrashPad`) until deleted
   by hand.
 - InterstellarFuelSwitch built from the fork (2026-11-29): the CKAN 3.30.0 DLL is byte-identical to the binary
@@ -352,6 +353,8 @@ commit `3b495342` (upstream master on 2026-10-31).
   - "Uranium-233 manufacturer" removed from the HaberBosch hex and KspiISRU (it made U-233 out of enriched uranium:
     U-233 comes only from thorium breeding); UF4 production gives back 932 oxygen (all of the oxide's), ThF4 production
     takes 2.355 liquid fluorine (enough for all the thorium; three parts);
+  - uranium nitride by ammonolysis (`UF4Ammonolysiser`) takes 0.0901 t of ammonia a tonne, by 3 UF4 + 4 NH3 -> 3 UN + 12 HF + 1/2 N2
+    (upstream 0.901);
   - LiD fabrication (ISRU_Converter) takes 0.943 liquid deuterium, LiH production (KspiISRU) 1132 hydrogen;
   - nuclear salt water from U-233 (salt tank mixer and NuclearSaltWaterISRU) gives 9.6906 instead of 9.8076;
   - uraninite processing on five parts runs at the main project's mine rate (enriched uranium at 228 SWU, depleted
@@ -388,7 +391,8 @@ commit `3b495342` (upstream master on 2026-10-31).
     processing on the three ISRU parts take 100 EC/s and run at twice the minimum free energy of the split (plus the
     liquefaction of the liquid outputs on the hex unit), the large processor without its ×2 bonus;
     kspiISRUFabricator's "Alumina" converter removed (its output AluminiumFuel is not a resource);
-  - atmospheric extraction (`AtmosphereProcessor`): the body's composition is looked up first in every frame it changes,
+  - atmospheric extraction (`AtmosphereProcessor`): the body's composition is looked up first in every frame it changes
+    and after every load (upstream saved it with a dish: a ship that stayed at its body kept the air of old tables),
     whether the tanks have room or not; the 19 shares are scaled to a sum of 1 when the body's table gives more; the
     energy per ton of atmosphere is the sum of each share times the liquefaction price of its product (`GameConstants`
     `liquefactionEnergyPerTon…`, others and an unknown atmosphere `atmosphereSeparationDefaultEnergyPerTon` 3240), not
@@ -503,6 +507,12 @@ commit `3b495342` (upstream master on 2026-10-31).
   0.0000161 instead of 0.0009714 (Galileo probe: He-3 / He-4 = 1.66e-4, Mahaffy et al. 1998). Two bodies had a resource written twice — Jupiter's helium-3 and Venus's carbon monoxide under the name of
   its carbon dioxide (now `LqdCO`, like every other body's). The reader builds a dictionary by the resource's name and threw on the repeat, so the whole template came out empty, and it is the
   template the game takes for hot planets («like Venus») and for gas giants without a list of their own («like Jupiter»).
+  2026-12-26 (todo/veins-recalc-tz.md): Uranus has 0.0000188 of helium-3, not 0.000049 (He-3 / He-4 = 1.66e-4 by atoms, 1.25e-4 by mass); Kerbin has the xenon of the Earth's air, 0.0000004 by mass (the part took it from a map of
+  the Community Resource Pack that the pack no longer has).
+- The air of a body is found anew in another save (`AtmosphericResourceHandler.ForgetOtherSave`, 2026-12-26): what the tables lack comes from the resource maps of the game, dealt by the seed of
+  the save; the first save opened gave its air to all the others of that start of the game.
+- `HasAllFuels`: a fuel mode can be chosen in flight when any of its variants has its fuel aboard (2026-12-26). A cold fusion or hybrid reactor has no power, all its variants were equal, and the
+  first in the file — lithium deuteride — was asked for: «Next Fusion Mode» jumped over the modes whose deuterium and tritium stood in the tanks.
 - After docking or undocking a vessel is served by a new `SupplyPriorityManager`, and only the parts the game calls `OnFixedUpdate` for (staged or activated by force) registered with it: an engine
   switched on from its own menu got no power until the next load, and what flew away was served by both vessels. `FollowParts` registers the vessel's parts when their number changes.
 - **The gas scoop collects honestly** (todo/scoop-tz.md of the main project; 2026-12-24). The dish of `ParticleScoop` and the atmosphere process of the refineries:
@@ -541,6 +551,8 @@ commit `3b495342` (upstream master on 2026-10-31).
 - Three parts whose numbers were copied from another part (todo/parts-honesty-tz.md of the main project, 2026-12-25). `ISRUProcessor/ExtractorLarge.cfg`: `basePartMass` of both fuel switches is
   the part's own 6 t — with 3 t in each the two switches took the whole mass away and the processor weighed nothing. `HexAssembly/sabatier.cfg`: the second switch 0.5, the part weighed 3 t.
   `HexAssembly/tank.cfg`: 18 gases had 19 amounts, and xenon got 250 000 units — 25 t in a bottle of 60 kg; now 14 700 (1.47 t, the same 250 m³ of gas as the others).
+- The triangle solar panel (`TriangleSolarPanel.cfg`): `animationName` was a key of the game's translations («Deploy» in English, another word in every other language), so out of English the clip was not
+  found: the panel counted as deployed with its model folded. Now the clip's own name, `Deploy` (2026-12-26).
 
 ## Merged upstream after 1.29.6 and not released (included here)
 

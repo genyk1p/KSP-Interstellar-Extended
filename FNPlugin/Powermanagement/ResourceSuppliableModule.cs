@@ -208,9 +208,21 @@ namespace FNPlugin.Powermanagement
         protected double RoomFor(PartResourceDefinition definition, ResourceFlowMode flow)
         {
             if (definition == null) return 0;
-            part.GetConnectedResourceTotals(definition.id, flow, out var amount, out var maxAmount, false);
+            // asked for pushing (pulling: false) the game's first number is the room itself, not what the tanks hold (PartSet.GetConnectedResourceTotals;
+            // not so for NO_FLOW, which goes another way: nobody asks with it)
+            part.GetConnectedResourceTotals(definition.id, flow, out var room, out var maxAmount, false);
             // a tank full to the ninth digit is full: these machines make billionths of a unit a second
-            return maxAmount - amount > 1e-9 * maxAmount ? maxAmount - amount : 0;
+            return room > 1e-9 * maxAmount ? room : 0;
+        }
+
+        /// <summary>
+        /// Fork: the share, 0..1, of a step that makes <paramref name="made"/> units there is room for (as RecipeStep.RoomShare in the background).
+        /// The power asked is this share of the machine's: with the last millionth of a tank empty it would take its hundreds of megawatts for nothing.
+        /// </summary>
+        protected double RoomShare(PartResourceDefinition definition, ResourceFlowMode flow, double made)
+        {
+            var room = RoomFor(definition, flow);
+            return room <= 0 ? 0 : made > room ? room / made : 1;
         }
 
         protected double ConsumeMegawatts(double requestedPower, bool allowCapacitor = true, bool allowKilowattHour = false, bool allowEc = false, double fixedDeltaTime = 0)

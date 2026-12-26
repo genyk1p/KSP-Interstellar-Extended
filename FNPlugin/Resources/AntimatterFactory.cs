@@ -155,7 +155,9 @@ namespace FNPlugin.Resources
             if (!isActive)
                 return;
 
-            if (RoomFor(_antimatterDefinition, ResourceFlowMode.STAGE_PRIORITY_FLOW) <= 0)
+            var share = RoomShare(_antimatterDefinition, ResourceFlowMode.STAGE_PRIORITY_FLOW,
+                _generator.UnitsOf(powerPercentage * 0.01 * powerCapacity * TimeWarp.fixedDeltaTime));
+            if (share <= 0)
             {
                 electricalPowerRatio = 0;
                 megajoulesPerSecond = 0;
@@ -167,7 +169,7 @@ namespace FNPlugin.Resources
             _resourceBarRatio = GetResourceBarRatio(ResourceSettings.Config.ElectricPowerInMegawatt);
             _effectiveResourceThrottling = _resourceBarRatio > 1d/3d ? 1 : _resourceBarRatio * 3;
 
-            var energyRequestedInMegajoulesPerSecond = powerPercentage * 0.01 * Math.Min(powerCapacity, _effectiveResourceThrottling * _availablePower);
+            var energyRequestedInMegajoulesPerSecond = powerPercentage * 0.01 * Math.Min(powerCapacity * share, _effectiveResourceThrottling * _availablePower);
 
             var energyProvidedInMegajoulesPerSecond = CheatOptions.InfiniteElectricity
                 ? energyRequestedInMegajoulesPerSecond

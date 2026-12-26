@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using FNPlugin.Refinery.Core;
 using NUnit.Framework;
 
@@ -207,6 +208,18 @@ namespace Background.Tests
             var search = new ThrottleSearch(0.05);
             for (var i = 0; i < 40; i++) search.Next(Plain(search.Throttle), 100);
             Assert.That(search.AtFull, Is.True);
+        }
+
+        [Test]
+        public void TheRecordedGasIsTheBodysAir()
+        {
+            var air = new Dictionary<string, double> { { "LqdHydrogen", 0.85 }, { "LqdHelium", 0.15 }, { "LqdHe3", 1.88e-5 } };
+            var gas = air.ToDictionary(x => x.Key, x => x.Value * 9e-4);
+            Assert.That(ScoopRules.SameAir(gas, air), Is.True, "the same split, another amount");
+            gas["LqdHe3"] = 4.9e-5 * 9e-4;
+            Assert.That(ScoopRules.SameAir(gas, air), Is.False, "a trace was put right in the tables");
+            Assert.That(ScoopRules.SameAir(new Dictionary<string, double> { { "LqdNitrogen", 1 } }, air), Is.False, "another air");
+            Assert.That(ScoopRules.SameAir(new Dictionary<string, double>(), air), Is.True, "nothing recorded");
         }
     }
 }
