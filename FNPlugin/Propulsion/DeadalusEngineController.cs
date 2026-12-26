@@ -443,10 +443,9 @@ namespace FNPlugin.Propulsion
 
         #endregion
 
-        public override void OnLoad(ConfigNode node)
+        /// <summary>At the start, not at the load: a new part in the editor is never loaded.</summary>
+        private void GroupFields()
         {
-            base.OnLoad(node);
-
             var displayName = GetModuleDisplayName();
             var className = GetType().Name;
 
@@ -480,6 +479,7 @@ namespace FNPlugin.Propulsion
         public override void OnStart(StartState state)
         {
             resourcesToSupply = new[] { ResourceSettings.Config.WasteHeatInMegawatt, ResourceSettings.Config.ElectricPowerInMegawatt };
+            GroupFields();
 
             base.OnStart(state);
 

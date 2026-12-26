@@ -99,7 +99,8 @@ namespace FNPlugin.Powermanagement
             inefficiency = 1 - efficiency;
             efficiencyModifier = inefficiency == 0 || wasteheatRatio < efficiency ? 1 : 1 - ((wasteheatRatio - efficiency) / inefficiency);
             currentMaxPower = Math.Round(powerPercentage * 0.01, 2) * maxPower;
-            effectiveMaxPower = currentMaxPower * efficiency;
+            // An empty store promises nothing: whoever counts on the stable supply (engines, CryoCooling's guard) took it for a generator at work.
+            effectiveMaxPower = Math.Min(currentMaxPower, StoredPower(fixedDeltaTime)) * efficiency;
 
             powerSurplus = GetCurrentSurplus(ResourceSettings.Config.ElectricPowerInMegawatt);
             currentUnfilledResourceDemand = Math.Max(0, GetCurrentUnfilledResourceDemand(ResourceSettings.Config.ElectricPowerInMegawatt));
@@ -188,7 +189,7 @@ namespace FNPlugin.Powermanagement
                 {
                     powerSurplus = 0;
 
-                    effectiveMaxPower = currentMaxPower * efficiency * effectiveFuelRatio;
+                    effectiveMaxPower = Math.Min(currentMaxPower * effectiveFuelRatio, Math.Max(rawPowerSupply, StoredPower(fixedDeltaTime))) * efficiency;
 
                     SupplyFnResourcePerSecondWithMax(powerSupply, effectiveMaxPower, ResourceSettings.Config.ElectricPowerInMegawatt);
                     if (inefficiency > 0)
@@ -208,6 +209,24 @@ namespace FNPlugin.Powermanagement
                 if (inefficiency > 0)
                     SupplyFnResourcePerSecondWithMax(0, currentMaxPower * inefficiency * effectiveFuelRatio, ResourceSettings.Config.WasteHeatInMegawatt);
             }
+        }
+
+        /// <summary>MW the charge in the store can give over a step of this length, before the losses.</summary>
+        private double StoredPower(double fixedDeltaTime)
+        {
+            if (CheatOptions.InfinitePropellant || fixedDeltaTime <= 0) return double.MaxValue;
+            var power = double.MaxValue;
+            for (var i = 0; i < inputResourceNames.Count; i++)
+            {
+                if (!(inputResourceRate[i] > 0)) continue;
+                double amount;
+                if (canConsumeGlobal)
+                    part.GetConnectedResourceTotals(inputResourceNames[i].GetHashCode(), out amount, out _);
+                else
+                    amount = part.Resources[inputResourceNames[i]]?.amount ?? 0;
+                power = Math.Min(power, amount / inputResourceRate[i] / fixedDeltaTime);
+            }
+            return power;
         }
 
         public override int getPowerPriority()

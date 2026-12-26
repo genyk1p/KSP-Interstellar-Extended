@@ -607,6 +607,10 @@ namespace FNPlugin.Propulsion
                 _engineMaxThrust = 0;
             }
 
+            // the thrust goes by the particles and by the share of the electricity; the engine's own throttle is 0 after a step without power
+            if (_charged_particles_requested > 0 || !_attachedEngine.enabled)
+                _attachedPersistentEngine?.ReportPower(_attachedEngine.enabled ? _charged_particles_received * Math.Min(1, megajoulesRatio) : 0);
+
             currentThrust = _attachedEngine.GetCurrentThrust();
         }
 

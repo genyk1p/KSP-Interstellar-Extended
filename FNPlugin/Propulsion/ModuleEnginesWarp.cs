@@ -102,6 +102,34 @@ namespace FNPlugin.Propulsion
         private const float NoPowerFuelFlow = 1e-10f;
         private bool _noPower;
 
+        // On rails the push keeps the flow of the last step at ×1; what the engine's controller gets there against that step scales it: a radiator full, the reactor
+        // turned down or a beam lost in the middle of a warp left the thrust whole (testers' 9-П11).
+        private const double SamePower = 0.95;
+        private const int LowSteps = 3;
+        private double _powerOffRails;
+        private double _railsPowerShare = 1;
+        private int _lowPowerSteps;
+
+        /// <summary>
+        /// From the engine's controller, every step with the throttle open: MW received (0 — it cannot run: the flow kept from ×1 is then of an older step and does not push
+        /// on rails). A controller that says nothing leaves the push whole.
+        /// </summary>
+        public void ReportPower(double received)
+        {
+            if (vessel == null) return;
+            if (!vessel.packed)
+            {
+                if (received > 0) _powerOffRails = received;
+                _railsPowerShare = 1;
+                _lowPowerSteps = received > 0 ? 0 : LowSteps;
+                return;
+            }
+            var share = _powerOffRails > 0 ? received / _powerOffRails : received > 0 ? 1 : 0;
+            // the first steps after a change of the rate come out short by themselves
+            _lowPowerSteps = share < SamePower ? _lowPowerSteps + 1 : 0;
+            _railsPowerShare = _lowPowerSteps >= LowSteps ? Math.Max(0, share) : 1;
+        }
+
         public void ForgetRailsThrottle()
         {
             _throttlePersistent = 0;
@@ -364,6 +392,7 @@ namespace FNPlugin.Propulsion
                 // Timewarp mode: perturb orbit using thrust
                 _warpToReal = true; // Set to true for transition to realtime
 
+                requestedFlow *= _railsPowerShare;
                 _thrustPersistent = requestedFlow * PhysicsGlobals.GravitationalAcceleration * _realIsp;
 
                 // only persist thrust if active and non zero throttle or significant thrust

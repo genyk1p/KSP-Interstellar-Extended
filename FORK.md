@@ -54,6 +54,9 @@ commit `3b495342` (upstream master on 2026-10-31).
   CryoCooling mod (the patch adds its `CryoPowerGuard` to cryostat parts). The whole patch is `:NEEDS[CryoCooling]`: the
   rule is one part of the build's single cooling system, so without CryoCooling, and for any cryostat without
   `boiloffPercentPerHour`, the upstream model stays.
+- `Powermanagement/GeneratorCharge.cs` is for that guard, found by name: what the generators can give a loaded vessel, what they have poured into its
+  batteries, and `TakeInStep` — cooling is paid for in megajoules inside Kerbalism's own step. Through the battery (held at a half, refilled between two steps)
+  a hydrogen ship lost its cooling at ×1000 beside a reactor at work.
 - `lethalDistance = 0` on the chemical engines H.A.L.B.E.R.D. and both methane engines: they shut down near crewed
   vessels with the fusion default of 2000 m (upstream #717).
 - Methane pyrolysis is CH4 => C + 2 H2 without oxygen (was a copy of partial oxidation, upstream #724); partial methane

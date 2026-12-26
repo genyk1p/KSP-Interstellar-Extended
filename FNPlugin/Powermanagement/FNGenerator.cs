@@ -672,7 +672,9 @@ namespace FNPlugin.Powermanagement
             var generatorRate = maximumGeneratorPowerMJ * GameConstants.ecPerMJ;
 
             if (_outputModuleResource != null)
-                _outputModuleResource.rate = maximumGeneratorPowerMJ * GameConstants.ecPerMJ;
+                // Fork: in flight the manager alone pours the charge (below). The stock generator stayed switched on in the save of a reactor that had worked: after a load
+                // it gave the full power for nothing, the reactor shut down.
+                _outputModuleResource.rate = HighLogic.LoadedSceneIsFlight ? 0 : maximumGeneratorPowerMJ * GameConstants.ecPerMJ;
             else
             {
                 if (HighLogic.LoadedSceneIsFlight)
@@ -1192,10 +1194,10 @@ namespace FNPlugin.Powermanagement
 
                 _attachedPowerSource.UpdateAuxiliaryPowerSource(availableGeneratorRate);
 
-                var requiredElectricCharge = (GetRequiredElectricCharge() * GameConstants.ecPerMJ);
-
+                // Fork: the manager has poured this charge already (MegajoulesResourceManager.SupplyEc) and taken the megajoules for it; upstream had the stock generator
+                // of the part pour the same amount once more, for nothing.
                 if (_outputModuleResource != null)
-                    _outputModuleResource.rate = requiredElectricCharge;
+                    _outputModuleResource.rate = 0;
 
                 _outputPower = isLimitedByMinThrottle
                     ? -SupplyManagedFnResourcePerSecond(_electricPowerPerSecond, ResourceSettings.Config.ElectricPowerInMegawatt)

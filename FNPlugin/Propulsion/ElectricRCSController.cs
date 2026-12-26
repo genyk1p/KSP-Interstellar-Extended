@@ -68,50 +68,36 @@ namespace FNPlugin.Propulsion
             _propellants = new List<ElectricEnginePropellant>(32);
         }
 
-        public override void OnLoad(ConfigNode node)
+        /// <summary>
+        /// Fork: the lines of the thruster module in this module's group, on this part alone. Upstream wrote the group into the fields' attributes, one set for every
+        /// ModuleRCSFX of the game: the lines of ordinary thrusters moved into the group of the electric ones.
+        /// </summary>
+        private void GroupThrusterFields()
         {
-            base.OnLoad(node);
-
             var moduleRcsFx = part.FindModuleImplementing<ModuleRCSFX>();
             if (moduleRcsFx == null) return;
 
-            moduleRcsFx.Fields[nameof(ModuleRCSFX.rcsEnabled)].Attribute.groupName = Group;
-            moduleRcsFx.Fields[nameof(ModuleRCSFX.rcsEnabled)].Attribute.groupDisplayName = GroupTitle;
-
-            moduleRcsFx.Fields[nameof(ModuleRCSFX.thrustPercentage)].Attribute.groupName = Group;
-            moduleRcsFx.Fields[nameof(ModuleRCSFX.thrustPercentage)].Attribute.groupDisplayName = GroupTitle;
-
-            moduleRcsFx.Fields[nameof(ModuleRCSFX.thrustCurveDisplay)].Attribute.groupName = Group;
-            moduleRcsFx.Fields[nameof(ModuleRCSFX.thrustCurveDisplay)].Attribute.groupDisplayName = GroupTitle;
-
-            moduleRcsFx.Fields[nameof(ModuleRCSFX.thrustCurveRatio)].Attribute.groupName = Group;
-            moduleRcsFx.Fields[nameof(ModuleRCSFX.thrustCurveRatio)].Attribute.groupDisplayName = GroupTitle;
-
-            moduleRcsFx.Fields[nameof(ModuleRCSFX.enableYaw)].Attribute.groupName = Group;
-            moduleRcsFx.Fields[nameof(ModuleRCSFX.enableYaw)].Attribute.groupDisplayName = GroupTitle;
-
-            moduleRcsFx.Fields[nameof(ModuleRCSFX.enablePitch)].Attribute.groupName = Group;
-            moduleRcsFx.Fields[nameof(ModuleRCSFX.enablePitch)].Attribute.groupDisplayName = GroupTitle;
-
-            moduleRcsFx.Fields[nameof(ModuleRCSFX.enableRoll)].Attribute.groupName = Group;
-            moduleRcsFx.Fields[nameof(ModuleRCSFX.enableRoll)].Attribute.groupDisplayName = GroupTitle;
-
-            moduleRcsFx.Fields[nameof(ModuleRCSFX.enableX)].Attribute.groupName = Group;
-            moduleRcsFx.Fields[nameof(ModuleRCSFX.enableX)].Attribute.groupDisplayName = GroupTitle;
-
-            moduleRcsFx.Fields[nameof(ModuleRCSFX.enableY)].Attribute.groupName = Group;
-            moduleRcsFx.Fields[nameof(ModuleRCSFX.enableY)].Attribute.groupDisplayName = GroupTitle;
-
-            moduleRcsFx.Fields[nameof(ModuleRCSFX.enableZ)].Attribute.groupName = Group;
-            moduleRcsFx.Fields[nameof(ModuleRCSFX.enableZ)].Attribute.groupDisplayName = GroupTitle;
-
-            moduleRcsFx.Fields[nameof(ModuleRCSFX.useThrottle)].Attribute.groupName = Group;
-            moduleRcsFx.Fields[nameof(ModuleRCSFX.useThrottle)].Attribute.groupDisplayName = GroupTitle;
-
-            moduleRcsFx.Fields[nameof(ModuleRCSFX.realISP)].Attribute.groupName = Group;
-            moduleRcsFx.Fields[nameof(ModuleRCSFX.realISP)].Attribute.groupDisplayName = GroupTitle;
+            foreach (var name in new[]
+            {
+                nameof(ModuleRCSFX.rcsEnabled),
+                nameof(ModuleRCSFX.thrustPercentage),
+                nameof(ModuleRCSFX.thrustCurveDisplay),
+                nameof(ModuleRCSFX.thrustCurveRatio),
+                nameof(ModuleRCSFX.enableYaw),
+                nameof(ModuleRCSFX.enablePitch),
+                nameof(ModuleRCSFX.enableRoll),
+                nameof(ModuleRCSFX.enableX),
+                nameof(ModuleRCSFX.enableY),
+                nameof(ModuleRCSFX.enableZ),
+                nameof(ModuleRCSFX.useThrottle),
+                nameof(ModuleRCSFX.realISP)
+            })
+            {
+                var field = moduleRcsFx.Fields[name];
+                if (field != null)
+                    field.group = new BasePAWGroup(Group, GroupTitle, false);
+            }
         }
-
 
         [KSPAction("Next Propellant")]
         public void ToggleNextPropellantAction(KSPActionParam param)
@@ -224,6 +210,7 @@ namespace FNPlugin.Propulsion
         public override void OnStart(StartState state)
         {
             ReplacedFuel.TurnOverTanks(part);
+            GroupThrusterFields();
 
             var rcs = part.FindModulesImplementing<ModuleRCSFX>();
             int fm;

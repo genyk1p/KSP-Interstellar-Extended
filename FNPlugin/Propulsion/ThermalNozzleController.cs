@@ -1916,6 +1916,8 @@ namespace FNPlugin.Propulsion
                 reactor_power_received += ConsumeFnResourcePerSecond(requested_charge_particles, ResourceSettings.Config.ChargedPowerInMegawatt);
             }
 
+            timewarpEngine?.ReportPower(AttachedReactor.CanProducePower ? reactor_power_received : 0);
+
             // convert part of the exhaust energy directly into electric power
             if (requiredMegajouleRatio > 0 && requiredElectricalPowerFromMhd > 0 && reactor_power_received > 0)
             {
