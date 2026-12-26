@@ -838,7 +838,7 @@ namespace InterstellarFuelSwitch
             {
                 var resourcesWithMass = part.Resources.Where(m => m.info.density > 0).ToList();
 
-                var concatenatedGuiName = string.Join("+", resourcesWithMass.Select(r => r.info.displayName).ToArray());
+                var concatenatedGuiName = string.Join("+", resourcesWithMass.Select(r => r.info.displayName.LocalizeRemoveGender()).ToArray());
 
                 Debug.LogWarning("[IFS]: Constructing new tank definition for " + part.name + " with name " + concatenatedGuiName);
 
@@ -877,10 +877,10 @@ namespace InterstellarFuelSwitch
             _partResourceDefinition2 = newResources.Count > 2 ? PartResourceLibrary.Instance.GetDefinition(newResources[2]) : null;
             _partResourceDefinition3 = newResources.Count > 3 ? PartResourceLibrary.Instance.GetDefinition(newResources[3]) : null;
 
-            _field0.guiName = _partResourceDefinition0 != null ? _partResourceDefinition0.displayName ?? _partResourceDefinition0.name : ":";
-            _field1.guiName = _partResourceDefinition1 != null ? _partResourceDefinition1.displayName ?? _partResourceDefinition1.name : ":";
-            _field2.guiName = _partResourceDefinition2 != null ? _partResourceDefinition2.displayName ?? _partResourceDefinition2.name : ":";
-            _field3.guiName = _partResourceDefinition3 != null ? _partResourceDefinition3.displayName ?? _partResourceDefinition3.name : ":";
+            _field0.guiName = _partResourceDefinition0 != null ? (_partResourceDefinition0.displayName ?? _partResourceDefinition0.name).LocalizeRemoveGender() : ":";
+            _field1.guiName = _partResourceDefinition1 != null ? (_partResourceDefinition1.displayName ?? _partResourceDefinition1.name).LocalizeRemoveGender() : ":";
+            _field2.guiName = _partResourceDefinition2 != null ? (_partResourceDefinition2.displayName ?? _partResourceDefinition2.name).LocalizeRemoveGender() : ":";
+            _field3.guiName = _partResourceDefinition3 != null ? (_partResourceDefinition3.displayName ?? _partResourceDefinition3.name).LocalizeRemoveGender() : ":";
 
             _field0.guiActive = _partResourceDefinition0 != null && _partResourceDefinition0.isVisible;
             _field1.guiActive = _partResourceDefinition1 != null && _partResourceDefinition1.isVisible;
