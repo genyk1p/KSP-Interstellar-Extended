@@ -408,7 +408,8 @@ namespace FNPlugin.Beamedpower
 
         public float GetModuleMass(float defaultMass, ModifierStagingSituation sit)
         {
-            var moduleMassDelta = fixedMass ? 0 : targetMass - initialMass;
+            // no initial mass — a prefab, never started (the editor's list): nothing to add yet
+            var moduleMassDelta = fixedMass || initialMass == 0 ? 0 : targetMass - initialMass;
 
             return (float)moduleMassDelta;
         }

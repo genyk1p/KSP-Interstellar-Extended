@@ -553,6 +553,9 @@ commit `3b495342` (upstream master on 2026-10-31).
   `HexAssembly/tank.cfg`: 18 gases had 19 amounts, and xenon got 250 000 units — 25 t in a bottle of 60 kg; now 14 700 (1.47 t, the same 250 m³ of gas as the others).
 - The triangle solar panel (`TriangleSolarPanel.cfg`): `animationName` was a key of the game's translations («Deploy» in English, another word in every other language), so out of English the clip was not
   found: the panel counted as deployed with its model folded. Now the clip's own name, `Deploy` (2026-12-26).
+- Mass of a part in the editor's list (2026-12-27, `FuelSwitch/InterstellarFuelSwitch.cs`, `FNPlugin/Beamedpower/BeamGenerator.cs`, `GetModuleMass`): a prefab is never started and has no initial mass, so its fuel
+  switch added the whole dry mass once more (the 20 m assembly port 50 t, not 25; the VARIES 270, not 90) and a beam generator a tonne. A placed part weighed right all the time.
+- Prices: the assembly docking ports of 20 m and 10 m cost 50 000 and 10 000 (both were 5 000, as the one of 5 m), the antimatter collector 700 (was 10).
 
 ## Merged upstream after 1.29.6 and not released (included here)
 

@@ -1410,7 +1410,9 @@ namespace InterstellarFuelSwitch
 
             UpdateDryMass();
 
-            moduleMassDelta = dryMass - initialMass;
+            // a prefab is never started: it has no initial mass, and its whole dry mass went on top of the part's (the hint in the editor's
+            // list showed the part twice as heavy as the one it places); a tank with no mass of its own has no dry mass there either
+            moduleMassDelta = dryMass > 0 ? dryMass - (initialMass > 0 ? initialMass : mass) : 0;
 
             return (float) moduleMassDelta;
         }
