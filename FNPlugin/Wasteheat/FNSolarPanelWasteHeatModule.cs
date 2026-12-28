@@ -273,8 +273,13 @@ namespace FNPlugin
             }
         }
 
-        private static bool GetLineOfSight(ModuleDeployablePart solarPanel, StarLight star, Vector3d trackDir)
+        /// <summary>
+        /// Does the panel see this star? The panel's own ray is borrowed for it: its last hit is put back, for Kerbalism (SolarPanelFixer) reads it as the answer about the star the
+        /// panel tracks. A panel mended in flight is updated after Kerbalism's module, and a moon before a far star made it «occluded by terrain» until the ship was loaded again.
+        /// </summary>
+        private static bool GetLineOfSight(ModuleDeployableSolarPanel solarPanel, StarLight star, Vector3d trackDir)
         {
+            var ownHit = solarPanel.hit;
             var trackingBody = solarPanel.trackingBody;
             solarPanel.trackingTransformLocal = star.star.transform;
             solarPanel.trackingTransformScaled = star.star.scaledBody.transform;
@@ -282,6 +287,7 @@ namespace FNPlugin
             var trackingLos = solarPanel.CalculateTrackingLOS(trackDir, ref blockingObject);
             solarPanel.trackingTransformLocal = trackingBody.transform;
             solarPanel.trackingTransformScaled = trackingBody.scaledBody.transform;
+            solarPanel.hit = ownHit;
             return trackingLos;
         }
 
