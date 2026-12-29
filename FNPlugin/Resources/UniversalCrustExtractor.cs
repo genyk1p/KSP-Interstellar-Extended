@@ -909,7 +909,7 @@ namespace FNPlugin.Resources
                         continue;
 
                     GUILayout.BeginHorizontal();
-                    GUILayout.Label(resource.DisplayName, _normal_label, GUILayout.Width(valueWidth));
+                    GUILayout.Label(resource.DisplayName?.LocalizeRemoveGender(), _normal_label, GUILayout.Width(valueWidth));
                     GUILayout.Label(abundance.Local.ToString("##.######") + "%", _normal_label, GUILayout.Width(valueWidth));
 
                     if (resource.Definition != null)

@@ -812,7 +812,7 @@ namespace FNPlugin.Storage
                 // incomplete when GetInfo runs, and the cache would outlive it.
                 if (!(boiloffPercentPerHour > 0) || !FirstForResource())
                     return string.Empty;
-                var title = PartResourceLibrary.Instance?.GetDefinition(resourceName)?.displayName ?? resourceName;
+                var title = PartResourceLibrary.Instance?.GetDefinition(resourceName)?.displayName?.LocalizeRemoveGender() ?? resourceName;
                 var info = Localizer.Format("#LOC_KSPIE_ModuleCryostat_RuleInfo", title, boiloffPercentPerHour.ToString("0.####"),
                     (CryostatRule.CostFactor * boiloffPercentPerHour).ToString("0.####"));
                 // the note common to all fuels of the tank once, under the part's first cryogenic cryostat

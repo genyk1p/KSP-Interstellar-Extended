@@ -66,7 +66,7 @@ namespace FNPlugin.Science
                     foreach (var atmosphericResource in AtmosphericResourceHandler.GetAtmosphericCompositionForBody(vessel.mainBody).Values)
                     {
                         GUILayout.BeginHorizontal();
-                        GUILayout.Label(atmosphericResource.DisplayName, GUILayout.Width(150));
+                        GUILayout.Label(atmosphericResource.DisplayName?.LocalizeRemoveGender(), GUILayout.Width(150));
                         string resourceAbundanceStr;
                         if (atmosphericResource.ResourceAbundance > 0.001)
                             resourceAbundanceStr = (atmosphericResource.ResourceAbundance * 100.0) + "%";

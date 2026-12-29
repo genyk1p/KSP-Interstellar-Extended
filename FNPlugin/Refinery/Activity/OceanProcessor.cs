@@ -222,7 +222,7 @@ namespace FNPlugin.Refinery.Activity
                 return;
 
             GUILayout.BeginHorizontal();
-            GUILayout.Label(resourceName, _value_label, GUILayout.Width(valueWidth));
+            GUILayout.Label(resourceName?.LocalizeRemoveGender(), _value_label, GUILayout.Width(valueWidth));
             GUILayout.Label(GetValueText(percentage * 100) + "%", _value_label, GUILayout.Width(valueWidth));
 
             if (maximumCapacity > 0)

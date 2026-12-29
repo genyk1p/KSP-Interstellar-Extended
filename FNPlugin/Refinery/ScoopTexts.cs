@@ -36,7 +36,7 @@ namespace FNPlugin.Refinery
         {
             if (of && Localizer.TryGetStringByTag(Prefix + "GasOf_" + resource, out var genitive)) return genitive;
             if (Localizer.TryGetStringByTag(Prefix + "Gas_" + resource, out var name)) return name;
-            return PartResourceLibrary.Instance.GetDefinition(resource)?.displayName ?? resource;
+            return PartResourceLibrary.Instance.GetDefinition(resource)?.displayName?.LocalizeRemoveGender() ?? resource;
         }
 
         /// <summary>«17 t of nitrogen», kilograms and grams for the traces.</summary>

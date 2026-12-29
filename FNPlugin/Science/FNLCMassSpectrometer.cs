@@ -66,7 +66,7 @@ namespace FNPlugin
                     foreach (OceanicResource oceanicResource in OceanicResourceHandler.GetOceanicCompositionForBody(vessel.mainBody.flightGlobalsIndex))
                     {
                         GUILayout.BeginHorizontal();
-                        GUILayout.Label(oceanicResource.DisplayName, GUILayout.Width(150));
+                        GUILayout.Label(oceanicResource.DisplayName?.LocalizeRemoveGender(), GUILayout.Width(150));
                         string resourceAbundanceStr;
                         if (oceanicResource.ResourceAbundance > 0.001)
                             resourceAbundanceStr = (oceanicResource.ResourceAbundance * 100.0) + "%";

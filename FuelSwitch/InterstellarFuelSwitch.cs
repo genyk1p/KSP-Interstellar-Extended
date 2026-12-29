@@ -1214,7 +1214,7 @@ namespace InterstellarFuelSwitch
 
                 // initialiseSwitchName
                 if (currentResourceCounter < tankSwitcherNameArray.Length)
-                    modularTank.SwitchName = Localizer.Format(tankSwitcherNameArray[currentResourceCounter]);
+                    modularTank.SwitchName = Localizer.Format(tankSwitcherNameArray[currentResourceCounter]).LocalizeRemoveGender();   // fork: as below, the list to choose from
 
                 // initialize Gui name if possible
                 if (currentResourceCounter < tankGuiNameArray.Length)
