@@ -795,7 +795,9 @@ namespace FNPlugin.Storage
 
         public override string getResourceManagerDisplayName()
         {
-            return resourceGUIName + " " + Localizer.Format("#LOC_KSPIE_ModuleCryostat_Cryostat");//Cryostat
+            // fork: the config's name is English in every language
+            var shown = Localizer.CurrentLanguage != null && Localizer.CurrentLanguage.StartsWith("en") ? null : PartResourceLibrary.Instance?.GetDefinition(resourceName)?.displayName?.LocalizeRemoveGender();
+            return (string.IsNullOrEmpty(shown) ? resourceGUIName : shown) + " " + Localizer.Format("#LOC_KSPIE_ModuleCryostat_Cryostat");//Cryostat
         }
 
         public override int getPowerPriority()

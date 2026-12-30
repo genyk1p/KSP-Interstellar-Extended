@@ -560,6 +560,14 @@ commit `3b495342` (upstream master on 2026-10-31).
 - Mass of a part in the editor's list (2026-12-27, `FuelSwitch/InterstellarFuelSwitch.cs`, `FNPlugin/Beamedpower/BeamGenerator.cs`, `GetModuleMass`): a prefab is never started and has no initial mass, so its fuel
   switch added the whole dry mass once more (the 20 m assembly port 50 t, not 25; the VARIES 270, not 90) and a beam generator a tonne. A placed part weighed right all the time.
 - Prices: the assembly docking ports of 20 m and 10 m cost 50 000 and 10 000 (both were 5 000, as the one of 5 m), the antimatter collector 700 (was 10).
+- Names of resources in the language of the game (2026-12-30, todo/planner-and-units-tz.md of the main project, 2.7). The pack showed the resources of Community Resource Pack in English; with them in Russian the code that
+  took a shown name for the internal one stopped working:
+  - `Storage/FNRadioactiveDecay.cs`, `Reactors/InterstellarFissionMSRGC.cs` find the tanks by the internal name;
+  - `Resources/OceanicResource.cs`, `AtmosphericResource.cs`, `CrustalResource.cs`: the English `guiName` of a definition file is a synonym of its resource, so the ammonia of Laythe's sea is not added twice;
+  - `FuelSwitch/InterstellarFuelSwitch.cs`, `InterstellarMeshSwitch.cs`: a tank keeps its setup in the save by its shown name. Not found by it — by its place in the list, when the tank holds just these resources
+    (`SetupOfSavedPlace`). A setup turned into another resource (hydrazine into monopropellant) is known by its translated names too. What the player reads is `Title`: the names of the resources out of English,
+    the config's own in English;
+  - `Resources/ResourceDefs.cfg`: names by keys, also for the resources Interstellar Fuel Switch names in English in every language; Phosphorus and Plutonium-239 had the names of others.
 
 ## Merged upstream after 1.29.6 and not released (included here)
 

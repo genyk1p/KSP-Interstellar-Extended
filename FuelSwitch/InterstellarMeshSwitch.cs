@@ -172,7 +172,8 @@ namespace InterstellarFuelSwitch
 
         private void SetCurrentObjectName()
         {
-            currentObjectName = selectedObject >= 0 && selectedObject < meshConfigurationList.Count ? Localizer.Format(meshConfigurationList[selectedObject].objectDisplay) : "";
+            currentObjectName = selectedObject >= 0 && selectedObject < meshConfigurationList.Count 
+                ? fuelSwitch?.TitleOfSetup(meshConfigurationList[selectedObject].fuelTankSetup) ?? Localizer.Format(meshConfigurationList[selectedObject].objectDisplay) : "";
         }
 
         public override void OnStart(StartState state)
@@ -195,7 +196,7 @@ namespace InterstellarFuelSwitch
 
             if (chooseField.uiControlEditor is UI_ChooseOption chooseOption)
             {
-                chooseOption.options = meshConfigurationList.Select(m => m.tankSwitchName).ToArray();
+                chooseOption.options = meshConfigurationList.Select(m => fuelSwitch?.TitleOfSetup(m.fuelTankSetup) ?? m.tankSwitchName).ToArray();   // fork: in the language of the game
                 chooseOption.onFieldChanged = UpdateFromGui;
             }
 
@@ -376,7 +377,7 @@ namespace InterstellarFuelSwitch
                 {
                     string now = null;
                     if (tanks != null && tanks.IsReplaced(t, out now) && now == null) continue;   // fork: a setup that is gone
-                    info.AppendLine(now ?? t);
+                    info.AppendLine(tanks?.TitleOfSetup(now ?? t) ?? now ?? t);
                 }
                 return info.ToStringAndRelease();
             }

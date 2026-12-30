@@ -319,7 +319,8 @@ namespace FNPlugin.Resources
                 if (!names.TryGetValue(entry.Key, out var name) || name == entry.Key || sample.ContainsKey(name))
                     named[entry.Key] = entry.Value;
                 else
-                    named[name] = new AtmosphericResource(name, entry.Value.ResourceAbundance, entry.Value.DisplayName);
+                    named[name] = new AtmosphericResource(name, entry.Value.ResourceAbundance, entry.Value.DisplayName,
+                        entry.Value.Synonyms.Concat(new[] { name }).Distinct().ToArray());
             }
             return named;
         }

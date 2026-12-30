@@ -47,6 +47,29 @@ namespace InterstellarFuelSwitch
         public List<IfsResource> resources = new List<IfsResource>();
 
         public double FullResourceMass { get { return resources.Sum(m => m.FullMass); } }
+
+        /// <summary>Fork: the setup as the player reads it — its resources by their names in the language of the game; in English, the language of the configs, the config's own
+        /// name. The names above are for the search: a drawing and a save keep one of them.</summary>
+        public string Title
+        {
+            get
+            {
+                if (_title != null) return _title;
+                var english = Localizer.CurrentLanguage == null || Localizer.CurrentLanguage.StartsWith("en");
+                if (english || resources.Count == 0) return _title = GuiName;
+                // a setup of no resource at all: the crew cabin of the «Wetworks» tanks is «Structural» in the config
+                var none = resources.FirstOrDefault(r => PartResourceLibrary.Instance.GetDefinition(r.name) == null);
+                if (none != null) return _title = Localizer.TryGetStringByTag("#LOC_KSPIE_FuelSetup_" + none.name, out var own) ? own : GuiName;
+                return _title = string.Join(" + ", resources.Select(r => TitleOf(r.name)).ToArray());
+            }
+        }
+        private string _title;
+
+        public static string TitleOf(string resourceName)
+        {
+            var shown = PartResourceLibrary.Instance.GetDefinition(resourceName)?.displayName;
+            return string.IsNullOrEmpty(shown) ? resourceName : shown.LocalizeRemoveGender();
+        }
     }
 
     [KSPModule("#LOC_IFS_FuelSwitch_moduleName")]
@@ -161,6 +184,8 @@ namespace InterstellarFuelSwitch
         private readonly HashSet<string> _activeResourceList = new HashSet<string>();
         // Fork: the setups with the replaced resource that this tank had (ReplacedResource): their names, and the setup they stand for now
         private readonly HashSet<string> _replacedNames = new HashSet<string>();
+        // ... and of them the names of the setup that was turned into the new resource (in the language of the game too: «Гидразин»)
+        private readonly HashSet<string> _turnedNames = new HashSet<string>();
         private readonly HashSet<string> _replacedWith = new HashSet<string>();
         private IFSmodularTank _replacement;
         private bool _turned;   // the old setup itself became the new one: the tank had none of the new resource
@@ -265,7 +290,8 @@ namespace InterstellarFuelSwitch
                 _modularTankList.FirstOrDefault(t => t.GuiName == selectedTankSetupTxt) ??
                 _modularTankList.FirstOrDefault(t => t.SwitchName == selectedTankSetupTxt) ??
                 _modularTankList.FirstOrDefault(t => t.Composition == selectedTankSetupTxt) ??
-                (_replacedNames.Contains(selectedTankSetupTxt ?? "") ? _replacement : null);
+                (_replacedNames.Contains(selectedTankSetupTxt ?? "") ? _replacement : null) ??
+                SetupOfSavedPlace();
 
             if (matchingGuiTank != null)
                 return matchingGuiTank.SwitchName + "," +  _modularTankList.IndexOf(matchingGuiTank);
@@ -298,6 +324,16 @@ namespace InterstellarFuelSwitch
             }
 
             return ",-1";
+        }
+
+        /// <summary>Fork: the setup of the saved place in the list, when the tank holds just its resources — the saved name is of another language or of an older config. The search by
+        /// the contents alone takes the first of two setups of one resource.</summary>
+        private IFSmodularTank SetupOfSavedPlace()
+        {
+            if (selectedTankSetup < 0 || selectedTankSetup >= _modularTankList.Count) return null;
+            var tank = _modularTankList[selectedTankSetup];
+            var held = part.Resources.Where(r => _activeResourceList.Contains(r.resourceName)).Select(r => r.resourceName).ToList();
+            return held.Count > 0 && held.Count == tank.resources.Count && tank.resources.All(r => held.Contains(r.name)) ? tank : null;
         }
 
         public override void OnStart(StartState state)
@@ -372,13 +408,13 @@ namespace InterstellarFuelSwitch
 
                 if (_chooseField.uiControlEditor is UI_ChooseOption chooseOptionEditor)
                 {
-                    chooseOptionEditor.options = _modularTankList.Select(s => s.SwitchName).ToArray();
+                    chooseOptionEditor.options = Titles();
                     chooseOptionEditor.onFieldChanged = UpdateFromGui;
                 }
 
                 if (_chooseField.uiControlFlight is UI_ChooseOption chooseOptionFlight)
                 {
-                    chooseOptionFlight.options = _modularTankList.Select(s => s.SwitchName).ToArray();
+                    chooseOptionFlight.options = Titles();
                     chooseOptionFlight.onFieldChanged = UpdateFromGui;
                 }
             }
@@ -387,6 +423,23 @@ namespace InterstellarFuelSwitch
                 Debug.LogError("[IFS]: OnStart Error: " + e.Message);
                 throw;
             }
+        }
+
+        /// <summary>Fork: the list to choose from. English — the config's switch names, as upstream; two setups of one resource keep the config's names beside.</summary>
+        private string[] Titles()
+        {
+            if (Localizer.CurrentLanguage == null || Localizer.CurrentLanguage.StartsWith("en")) return _modularTankList.Select(s => s.SwitchName).ToArray();
+            return _modularTankList.Select(s => _modularTankList.Count(o => o.Title == s.Title) > 1 ? s.Title + " (" + s.SwitchName + ")" : s.Title).ToArray();
+        }
+
+        /// <summary>Fork: for the model switch — a setup, by its name or its place, as the player reads it; null — English, or no such setup (the switch shows its own names).</summary>
+        internal string TitleOfSetup(string setup)
+        {
+            if (Localizer.CurrentLanguage == null || Localizer.CurrentLanguage.StartsWith("en")) return null;
+            InitializeData();
+            var tank = _modularTankList.FirstOrDefault(t => t.GuiName == setup || t.SwitchName == setup || t.Composition == setup);
+            if (tank == null && int.TryParse(setup, out var place) && place >= 0 && place < _modularTankList.Count) tank = _modularTankList[place];
+            return tank == null ? null : Titles()[_modularTankList.IndexOf(tank)];
         }
 
         private void UpdateFromGui(BaseField field, object oldFieldValueObj)
@@ -642,7 +695,7 @@ namespace InterstellarFuelSwitch
 
         public void UpdateTankName()
         {
-            tankGuiName = _modularTankList[selectedTankSetup].GuiName;
+            tankGuiName = _modularTankList[selectedTankSetup].Title;
 
             var tankGuiNameIsNotEmpty = !string.IsNullOrEmpty(tankGuiName);
 
@@ -1339,6 +1392,8 @@ namespace InterstellarFuelSwitch
 
             if (turned != null)
             {
+                foreach (var name in new[] { rule.From, turned.GuiName, turned.SwitchName, turned.Composition })
+                    if (!string.IsNullOrEmpty(name)) _turnedNames.Add(name);
                 turned.resources = turned.resources.Select(r => new IfsResource(rule.To)
                     { maxAmount = rule.Capacity(r.maxAmount), amount = rule.Capacity(r.amount) }).ToList();
                 turned.SwitchName = turned.Composition = rule.To;
@@ -1382,7 +1437,7 @@ namespace InterstellarFuelSwitch
             InitializeData();
             now = null;
             if (name == null || !_replacedNames.Contains(name)) return false;
-            if (_turned && name == ReplacedResource.Rule.From) now = _replacement.SwitchName;
+            if (_turned && _turnedNames.Contains(name)) now = _replacement.SwitchName;
             return true;
         }
 
@@ -1457,7 +1512,7 @@ namespace InterstellarFuelSwitch
                     if (multi)
                     {
                         info.Append("<color=#00ff00ff>");
-                        info.Append(module.SwitchName);
+                        info.Append(module.Title);
                         info.AppendLine("</color>");
                     }
 
@@ -1468,7 +1523,7 @@ namespace InterstellarFuelSwitch
 
                         info.Append(resource.maxAmount.ToString("F0"));
                         info.Append(" <color=#00ffffff>");
-                        info.Append(resource.name);
+                        info.Append(IFSmodularTank.TitleOf(resource.name));
                         info.AppendLine("</color>");
                     }
                 }
@@ -1555,7 +1610,7 @@ namespace InterstellarFuelSwitch
                     if (controlCrewCapacity && HighLogic.LoadedSceneIsFlight && CrewRoom(tank) < part.protoModuleCrew.Count) continue;
 
                     GUILayout.BeginHorizontal();
-                    if (GUILayout.Button(tank.GuiName, GUILayout.ExpandWidth(true)))
+                    if (GUILayout.Button(tank.Title, GUILayout.ExpandWidth(true)))
                     {
                         selectedTankSetup = _modularTankList.IndexOf(tank);
                         AssignResourcesToPart(true, true);

@@ -300,11 +300,11 @@ namespace FNPlugin.Reactors
             {
                 _managedTransferableActinideStores.AddRange(
                     part.vessel.FindPartModulesImplementing<FNResourceTransfer>()
-                        .Where(m => m.resourceName == _actinideDefinition.displayName));
+                        .Where(m => m.resourceName == _actinideDefinition.name));
 
                 _managedTransferableProtactiniumStores.AddRange(
                     part.vessel.FindPartModulesImplementing<FNResourceTransfer>()
-                        .Where(m => m.resourceName == _protactiniumDefinition.displayName));
+                        .Where(m => m.resourceName == _protactiniumDefinition.name));
             }
 
             fuelModeStr = CurrentFuelMode.ModeGUIName;

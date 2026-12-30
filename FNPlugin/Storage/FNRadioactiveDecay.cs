@@ -49,7 +49,7 @@ namespace FNPlugin.Storage
             {
                 var compatibleTanks =
                     part.vessel.FindPartModulesImplementing<FNResourceTransfer>()
-                        .Where(m => m.resourceName == _decayProductDefinition.displayName);
+                        .Where(m => m.resourceName == decayProduct);   // fork: upstream compared with the name shown to the player, another one in every language
 
                 _managedTransferableResources.AddRange(compatibleTanks);
             }

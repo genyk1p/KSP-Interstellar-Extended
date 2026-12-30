@@ -11,7 +11,9 @@ namespace FNPlugin.Resources
             ResourceName = resourceName;
             ResourceAbundance = abundance;
             DisplayName = displayName;
-            Synonyms = new [] {resourceName}.ToList();
+            // the name in English the definition file gives it (guiName): a resource of that name is the same one. It was found by the shown name of the resource before — in an
+            // English game only: in Russian the sea of Laythe had its ammonia twice
+            Synonyms = new [] {resourceName, displayName}.Distinct().ToList();
         }
 
         public OceanicResource(PartResourceDefinition definition, double abundance )

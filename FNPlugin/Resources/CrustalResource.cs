@@ -14,7 +14,9 @@ namespace FNPlugin.Resources
             ResourceName = resourcename;
             ResourceAbundance = abundance;
             DisplayName = displayname;
-            Synonyms = new[] { resourcename }.ToList();
+            // the name in English the definition file gives it (guiName): a resource of that name is the same one. It was found by the shown name of the resource before — in an
+            // English game only: see OceanicResource
+            Synonyms = new[] { resourcename, displayname }.Distinct().ToList();
         }
 
         public CrustalResource(PartResourceDefinition definition, double abundance)
