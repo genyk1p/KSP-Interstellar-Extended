@@ -239,6 +239,7 @@
     <Compile Include="Storage\FNRadioActiveStorage.cs" />
     <Compile Include="Storage\FNResourceTransfer.cs" />
     <Compile Include="Storage\KerbalismHabitatController.cs" />
+    <Compile Include="Storage\SmallBattery.cs" />
     <Compile Include="Powermanagement\FlightUIStarter.cs" />
     <Compile Include="Science\FNImpactorModule.cs" />
     <Compile Include="Science\FNLCMassSpectrometer.cs" />

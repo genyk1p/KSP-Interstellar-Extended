@@ -568,6 +568,9 @@ commit `3b495342` (upstream master on 2026-10-31).
     (`SetupOfSavedPlace`). A setup turned into another resource (hydrazine into monopropellant) is known by its translated names too. What the player reads is `Title`: the names of the resources out of English,
     the config's own in English;
   - `Resources/ResourceDefs.cfg`: names by keys, also for the resources Interstellar Fuel Switch names in English in every language; Phosphorus and Plutonium-239 had the names of others.
+- The radial battery with a choice of cells can be made smaller: 75, 50, 35 and 25 % (2026-12-30, todo/battery-small-radial-tz.md of the main project). `Storage/SmallBattery.cs` adds to its mass what the cube of
+  TweakScale lacks: the case of a small battery is heavier than its share. It scales the volume of the part as cargo too, which TweakScale leaves as it was. The cells of each filling in kg are in the subtypes of
+  B9PartSwitch. From 100 % up nothing changes. `cellsKg` is saved: a part taken out of an inventory and put back is weighed with its modules off.
 
 ## Merged upstream after 1.29.6 and not released (included here)
 
