@@ -1,9 +1,9 @@
 using CommNet;
 using FNPlugin.Constants;
+using FNPlugin.Powermanagement;
 using FNPlugin.Resources;
 using KSP.Localization;
 using System;
-using System.Linq;
 using UnityEngine;
 
 namespace FNPlugin.Science
@@ -57,23 +57,23 @@ namespace FNPlugin.Science
         }
     }
 
-    class ComputerCore : ModuleModableScienceGenerator, ITelescopeController, IUpgradeableModule, CommNet.ICommNetControlSource, IRelayEnabler
+    /// <summary>
+    /// The mind of a vessel: control without a crew, the link, the relay and the control of the telescope. It collects no science: an upgraded core made up to 167 points at every body and in
+    /// every situation by itself, also far away, past the science of Kerbalism (todo/kspie-instant-science-tz.md of the main project, 2026-12-31). So it is no container of data any more; what
+    /// old saves keep of it is not read.
+    /// </summary>
+    class ComputerCore : ResourceSuppliableModule, ITelescopeController, IUpgradeableModule, CommNet.ICommNetControlSource, IRelayEnabler
     {
         // Persistent
         [KSPField(isPersistant = true, guiActive = true, guiName = "#LOC_KSPIE_ComputerCore_Name")]//Name
         public string nameStr = "";
-        [KSPField(guiActive = true, guiName = "#LOC_KSPIE_ComputerCore_DataCollectionRate")]//Data Collection Rate
-        public string scienceRate;
         [KSPField(isPersistant = true, guiName = "#LOC_KSPIE_ComputerCore_AIOnline", guiActive = true, guiActiveEditor = true), UI_Toggle(disabledText = "#LOC_KSPIE_ComputerCore_AIOnline_Off", enabledText = "#LOC_KSPIE_ComputerCore_AIOnline_On", scene = UI_Scene.All)]//AI Online--Off--On
         public bool IsEnabled = false;
         [KSPField(isPersistant = true, guiName = "#LOC_KSPIE_ComputerCore_IsPowered", guiActive = true, guiActiveEditor = false)]//Powered
         public bool IsPowered;
-        [KSPField(isPersistant = true, guiName = "#LOC_KSPIE_ComputerCore_Datastored", guiActive = true)]//Data stored
-        public double science_to_add;
 
         [KSPField(isPersistant = true)] public bool isupgraded;
         [KSPField(isPersistant = true)] public double electrical_power_ratio;
-        [KSPField(isPersistant = true)] public double last_active_time;
         [KSPField(isPersistant = true)] public bool coreInit = false;
 
         [KSPField] public string upgradeTechReq = null;
@@ -87,23 +87,18 @@ namespace FNPlugin.Science
         [KSPField] public double inactiveAIControlDistance = 100000;
 
         //Gui
-        [KSPField]
-        const double baseScienceRate = 0.3;
         [KSPField(guiActive = true, guiName = "#LOC_KSPIE_ComputerCore_Type")]//Type
         public string computercoreType;
         [KSPField(guiActive = true, guiName = "#LOC_KSPIE_ComputerCore_Upgrade")]//Upgrade
         public string upgradeCostStr;
 
         // Privates
-        double _scienceRateF;
         double _effectivePowerRequirement;
 
-        ConfigNode _experimentNode;
         BaseField _nameStrField;
         BaseField _isEnabledField;
         BaseField _isPoweredField;
         BaseField _upgradeCostStrField;
-        BaseField _scienceRateField;
         BaseEvent _retrofitCoreEvent;
         ModuleDataTransmitter _moduleDataTransmitter;
 
@@ -133,7 +128,6 @@ namespace FNPlugin.Science
             _upgradeCostStrField = Fields[nameof(upgradeCostStr)];
             _retrofitCoreEvent = Events[nameof(RetrofitCore)];
             _nameStrField = Fields[nameof(nameStr)];
-            _scienceRateField = Fields[nameof(scienceRate)];
 
             if (state == StartState.Editor)
             {
@@ -154,27 +148,11 @@ namespace FNPlugin.Science
             else
                 computercoreType = originalName;
 
-            // 0: it has not worked yet
-            if (IsEnabled && last_active_time > 0)
-            {
-                var timeDifference = Planetarium.GetUniversalTime() - last_active_time;
-                var altitudeMultiplier = vessel.altitude / vessel.mainBody.Radius;
-                altitudeMultiplier = Math.Max(altitudeMultiplier, 1);
-
-                var scienceMultiplier = PluginHelper.GetScienceMultiplier(vessel);
-
-                var scienceToIncrement = baseScienceRate * timeDifference / GameConstants.KEBRIN_DAY_SECONDS * electrical_power_ratio * scienceMultiplier / (Math.Sqrt(altitudeMultiplier));
-                scienceToIncrement = (double.IsNaN(scienceToIncrement) || double.IsInfinity(scienceToIncrement)) ? 0 : scienceToIncrement;
-                science_to_add += scienceToIncrement;
-            }
-
             _effectivePowerRequirement = (isupgraded ? upgradedMegajouleRate : megajouleRate) * powerReqMult;
         }
 
         public override void OnUpdate()
         {
-            base.OnUpdate();
-
             if (_moduleDataTransmitter != null)
                 _moduleDataTransmitter.antennaPower = IsEnabled && IsPowered ? activeAIControlDistance : inactiveAIControlDistance;
 
@@ -188,11 +166,7 @@ namespace FNPlugin.Science
             _isEnabledField.guiActive = isUpgradedOrNoActiveScience;
             _upgradeCostStrField.guiActive = !isupgraded;
             _nameStrField.guiActive = isUpgradedOrNoActiveScience;
-            _scienceRateField.guiActive = isUpgradedOrNoActiveScience;
             _isPoweredField.guiActive = isUpgradedOrNoActiveScience;
-
-            var science =  _scienceRateF * GameConstants.KEBRIN_DAY_SECONDS * PluginHelper.GetScienceMultiplier(vessel);
-            scienceRate = science.ToString("0.000") + "/ Day";
 
             if (ResearchAndDevelopment.Instance != null)
                 upgradeCostStr = ResearchAndDevelopment.Instance.Science + "/" + upgradeCost.ToString("0") + " Science";//
@@ -230,15 +204,6 @@ namespace FNPlugin.Science
                             vessel.connection.Comm.isControlSource = true;
                         }
                     }
-
-                    var altitudeMultiplier = Math.Max(vessel.altitude / vessel.mainBody.Radius, 1);
-
-                    var scienceMultiplier = PluginHelper.GetScienceMultiplier(vessel);
-
-                    _scienceRateF = baseScienceRate * scienceMultiplier / GameConstants.KEBRIN_DAY_SECONDS * powerReturned / _effectivePowerRequirement / Math.Sqrt(altitudeMultiplier);
-
-                    if (ResearchAndDevelopment.Instance != null && !double.IsInfinity(_scienceRateF) && !double.IsNaN(_scienceRateF))
-                        science_to_add += _scienceRateF * TimeWarp.fixedDeltaTime;
                 }
                 else
                 {
@@ -261,53 +226,12 @@ namespace FNPlugin.Science
             else
             {
                 IsPowered = false;
-                _scienceRateF = 0;
                 electrical_power_ratio = 0;
-                science_to_add = 0;
             }
-
-            last_active_time = Planetarium.GetUniversalTime();
         }
 
         public override void OnFixedUpdateResourceSuppliable(double fixedDeltaTime)
         {
-        }
-
-        protected override bool GenerateScienceData()
-        {
-            ScienceExperiment experiment = ResearchAndDevelopment.GetExperiment(experimentID);
-            if (experiment == null)
-                return false;
-
-            if (!(science_to_add > 0)) return false;
-
-            ScienceSubject subject = ResearchAndDevelopment.GetExperimentSubject(experiment, ScienceUtil.GetExperimentSituation(vessel), vessel.mainBody, "", "");
-            if (subject == null)
-                return false;
-            subject.subjectValue = PluginHelper.GetScienceMultiplier(vessel);
-            subject.scienceCap = 167 * subject.subjectValue;
-            subject.dataScale = 1.25f;
-
-            science_to_add = Math.Min(science_to_add, (subject.scienceCap - subject.science) / subject.subjectValue);
-
-            // transmission of zero data breaks the experiment result dialog box
-            data_size = Math.Max(float.Epsilon, science_to_add * subject.dataScale);
-            scienceData = new ScienceData((float)data_size, 1, 0, subject.id, "Science Lab Data");
-
-            result_title = experiment.experimentTitle;
-            result_string = nameStr + " " + GetRandomExperimentResult();
-
-            recovery_value = science_to_add;
-            transmit_value = recovery_value;
-            xmit_scalar = 1;
-            ref_value = subject.scienceCap;
-
-            return true;
-        }
-
-        protected override void CleanUpScienceData()
-        {
-            science_to_add = 0;
         }
 
         public override int getPowerPriority()
@@ -338,24 +262,6 @@ namespace FNPlugin.Science
             }
 
             isupgraded = true;
-            canDeploy = true;
-
-            _experimentNode = GameDatabase.Instance.GetConfigNodes("EXPERIMENT_DEFINITION").FirstOrDefault(nd => nd.GetValue("id") == experimentID);
-        }
-
-        // Privates
-        private string GetRandomExperimentResult()
-        {
-            try
-            {
-                string[] resultStrings = _experimentNode.GetNode("RESULTS").GetValuesStartsWith("default");
-                return resultStrings[new System.Random().Next(resultStrings.Length)];
-            }
-            catch (Exception ex)
-            {
-                Debug.Log("[KSPI]: Exception Generation Experiment Result: " + ex.Message + ": " + ex.StackTrace);
-                return " has detected a glitch in the universe and recommends checking your installation of KSPInterstellar.";
-            }
         }
 
         // This implements the ICommNetControlSource interface, and is used for determining control of the vessel

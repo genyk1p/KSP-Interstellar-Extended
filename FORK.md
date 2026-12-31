@@ -571,6 +571,9 @@ commit `3b495342` (upstream master on 2026-10-31).
 - The radial battery with a choice of cells can be made smaller: 75, 50, 35 and 25 % (2026-12-30, todo/battery-small-radial-tz.md of the main project). `Storage/SmallBattery.cs` adds to its mass what the cube of
   TweakScale lacks: the case of a small battery is heavier than its share. It scales the volume of the part as cargo too, which TweakScale leaves as it was. The cells of each filling in kg are in the subtypes of
   B9PartSwitch. From 100 % up nothing changes. `cellsKg` is saved: a part taken out of an inventory and put back is weighed with its modules off.
+- The AI core (`FNPlugin/Science/ComputerCore.cs`) collects no science (2026-12-31, todo/kspie-instant-science-tz.md of the main project): an upgraded core made up to 167 points for every body and situation by itself,
+  loaded or not, past the science of Kerbalism. It is a `ResourceSuppliableModule` now, not a container of science data; control, the link, the relay, the telescope and the upgrade for 100 science are as before.
+- The tech node `artificialConsciousness` has its name and text in the dictionary, with a Russian translation.
 
 ## Merged upstream after 1.29.6 and not released (included here)
 
